@@ -36,7 +36,7 @@
 		},
 		{
 			"mesh":0,
-			"name":"Cube",
+			"name":"kicks.cube",
 			"scale":[
 				1,
 				0.1918325424194336,
@@ -45,7 +45,7 @@
 		},
 		{
 			"mesh":1,
-			"name":"Suzanne",
+			"name":"kicks.head",
 			"rotation":[
 				0,
 				0.7071067094802856,
@@ -72,7 +72,7 @@
 		},
 		{
 			"mesh":2,
-			"name":"Cube.001",
+			"name":"mids.cube",
 			"scale":[
 				1,
 				0.1918325424194336,
@@ -81,7 +81,7 @@
 		},
 		{
 			"mesh":3,
-			"name":"Suzanne.001",
+			"name":"mids.head",
 			"rotation":[
 				0,
 				0.7071067094802856,
@@ -223,6 +223,46 @@
 				"znear":0.10000000149011612
 			},
 			"type":"perspective"
+		}
+	],
+	"animations":[
+		{
+			"channels":[
+				{
+					"sampler":0,
+					"target":{
+						"node":5,
+						"path":"rotation"
+					}
+				}
+			],
+			"name":"mids.head.rotation.x",
+			"samplers":[
+				{
+					"input":20,
+					"interpolation":"LINEAR",
+					"output":21
+				}
+			]
+		},
+		{
+			"channels":[
+				{
+					"sampler":0,
+					"target":{
+						"node":5,
+						"path":"rotation"
+					}
+				}
+			],
+			"name":"mids.head.rotation.z",
+			"samplers":[
+				{
+					"input":20,
+					"interpolation":"LINEAR",
+					"output":22
+				}
+			]
 		}
 	],
 	"materials":[
@@ -577,6 +617,30 @@
 			"componentType":5126,
 			"count":1966,
 			"type":"VEC2"
+		},
+		{
+			"bufferView":20,
+			"componentType":5126,
+			"count":121,
+			"max":[
+				5
+			],
+			"min":[
+				0
+			],
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":21,
+			"componentType":5126,
+			"count":121,
+			"type":"VEC4"
+		},
+		{
+			"bufferView":22,
+			"componentType":5126,
+			"count":121,
+			"type":"VEC4"
 		}
 	],
 	"bufferViews":[
@@ -699,11 +763,26 @@
 			"byteLength":15728,
 			"byteOffset":181192,
 			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":484,
+			"byteOffset":196920
+		},
+		{
+			"buffer":0,
+			"byteLength":1936,
+			"byteOffset":197404
+		},
+		{
+			"buffer":0,
+			"byteLength":1936,
+			"byteOffset":199340
 		}
 	],
 	"buffers":[
 		{
-			"byteLength":196920,
+			"byteLength":201276,
 			"uri":"scene.bin"
 		}
 	]

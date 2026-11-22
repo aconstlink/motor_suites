@@ -303,8 +303,6 @@ class my_app : public motor::application::app
     //*******************************************************************************************
     void_t connect_nodes( void_t ) noexcept
     {
-        this_t::release_node_dump();
-
         // end of frame sync
         {
             auto t = motor::shared( motor::wire::funk_node_t( "update sync",
@@ -315,6 +313,7 @@ class my_app : public motor::application::app
         }
 
         _tfn = motor::shared( motor::wire::trigger_filter_node_t( "trigger filter" ) );
+        _tfn->trigger();
 
         // would be linear with input signal
         {
@@ -342,12 +341,27 @@ class my_app : public motor::application::app
                                 angle, motor::math::vec3f_t( 0.0f, 1.0f, 0.0f ) ) );
                         } );
 
-                        auto composer = tcomp->create_composer();
-                        composer->ensure_and_borrow_rotation_is()->connect(
-                            rotation_node->outputs().get( "rotation" ) );
+                        auto composer = tcomp->create_trafo_composer<motor::wire::trafo3f_composer_t>( "rotate_kick_head.composer" );
+
+                        // connect: composer rot os -> trafo in
+                        {
+                            tcomp->borrow_trafo_is()->connect( composer->ensure_and_get_os() );
+                        }
+
+                        // connect: rot os -> composer rot in
+                        {
+                            composer->ensure_and_borrow_rotation_is()->connect(
+                                rotation_node->outputs().get( "rotation" ) );
+                        }
+
+                        // connect: sig os -> rot time in
+                        {
+                            auto [ res, sig_os ] = _tfn->borrow_signal_os( _f0 );
+                            sig_os->connect( rotation_node->get_input_slot() );
+                        }
 
                         _tfn->then( motor::move( rotation_node ) )
-                            ->then( motor::share( composer) )
+                            ->then( motor::move( composer ) )
                             ->then( motor::share( _start_node ) );
                     }
                 }
@@ -359,7 +373,7 @@ class my_app : public motor::application::app
             } );
             motor::scene::node_t::traverser( _root ).apply( &v );
         }
-
+        
         _gvw.build( _gv, _app_start_node );
     }
 
@@ -710,6 +724,9 @@ class my_app : public motor::application::app
                             auto gltf_end = motor::move( scene_item->merger_node );
 
                             gltf_time->borrow_time_is()->connect( motor::share( _time ) );
+
+                            _node_dump.emplace_back( motor::share( gltf_time ) ) ;
+                            _node_dump.emplace_back( motor::share( gltf_end ) ) ;
 
                             _start_node->then( motor::move( gltf_time ) )
                                 ->then( motor::move( gltf_end ) )
@@ -1161,12 +1178,17 @@ class my_app : public motor::application::app
     {
         while( !_async_done );
         release_all_objects();
+
+        motor::release( motor::move( _app_start_node ) ) ;
+        motor::release( motor::move( _start_node ) ) ;
+        motor::release( motor::move( _end_node ) ) ;
     }
 
   private:
 
     void_t release_cameras( void_t ) noexcept
     {
+        for( auto & c : _cameras ) motor::release( motor::move( c.second ) ) ;
         for( auto & csi : _cs ) motor::release( motor::move( csi.cam ) );
         _cs.clear();
     }
@@ -1179,6 +1201,8 @@ class my_app : public motor::application::app
             motor::release( motor::move( ptr ) );
         }
         _node_dump.clear();
+
+        
     }
 
     void_t release_all_objects( void_t ) noexcept
@@ -1190,6 +1214,7 @@ class my_app : public motor::application::app
         motor::wire::release( motor::move( _scale_os ) );
         motor::wire::release( motor::move( _start_node ) );
         motor::wire::release( motor::move( _end_node ) );
+        motor::wire::release( motor::move( _tfn ) ) ;
 
         motor::release( motor::move( _final_so ) );
         motor::release( motor::move( _light_so ) );
