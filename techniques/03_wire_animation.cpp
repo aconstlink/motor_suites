@@ -35,6 +35,8 @@
 #include <motor/tool/imgui/canvas_2d.h>
 #include <motor/tool/imgui/graph_viewer.h>
 #include <motor/tool/imgui/graph_view_wire.h>
+#include <motor/tool/imgui/timeline.h>
+#include <motor/tool/imgui/player_controller.h>
 
 #include <motor/wire/slot/output_slot.h>
 #include <motor/wire/kit/inout_node.hpp>
@@ -47,7 +49,7 @@
 
 #include <future>
 
-// testing the audio onset detection with some gltf scene import.
+//
 namespace this_file
 {
 
@@ -120,6 +122,17 @@ class my_app : public motor::application::app
 
     motor::vector< camera_sequence_item > _cs;
 
+    // for the purpose of this test, we just store the
+    // imported animations here
+    motor::vector< motor::format::scene_item::animation_data > _animations;
+    int_t _ani_id = 0;
+
+    int_t _ani_a_id = 0;
+    int_t _ani_b_id = 0;
+    float_t _ani_mix = 0.0f;
+
+    bool_t _cont_time = false;
+
   private: // rendering properties
 
     bool_t _render_light = true;
@@ -159,12 +172,19 @@ class my_app : public motor::application::app
 
     motor::wire::inode_mtr_t _end_node = nullptr;
 
+    motor::wire::trigger_filter_node_mtr_t _tfn;
+    size_t _f0 = size_t( -1 );
+    size_t _f1_kick = size_t( -1 );
+
+  private: // tool
+
     motor::tool::imgui::canvas_2d_t _can;
     motor::tool::imgui::graph_viewer_t _gv;
     motor::tool::imgui::graph_view_wire_t _gvw;
 
-    motor::wire::trigger_filter_node_mtr_t _tfn;
-    size_t _f0 = size_t( -1 );
+    motor::tool::timeline_t tl = motor::tool::timeline_t( "my timeline" );
+    motor::tool::player_controller_t _pc;
+    size_t _cur_time = 0;
 
   private: // shader variable slots
 
@@ -226,6 +246,7 @@ class my_app : public motor::application::app
             if( kix_detector.update( sum, ad.sec_dt ) )
             {
                 // detected
+                _tfn->trigger();
             }
         }
 
@@ -314,14 +335,39 @@ class my_app : public motor::application::app
 
         _tfn = motor::shared( motor::wire::trigger_filter_node_t( "trigger filter" ) );
         _tfn->trigger();
+        _tfn->connect_time_is( motor::share( _time ) );
 
         // would be linear with input signal
         {
             _f0 = _tfn->add_filter( []( motor::wire::trigger_filter_node_t::filter_data const & d )
             { return d.sig_abs; }, {} );
             _tfn->connect_signal_is( _f0, motor::share( _time ) );
-            _app_start_node->then( motor::share( _tfn ) );
         }
+
+        // would be exp fall off.
+        {
+            _f1_kick =
+                _tfn->add_filter( []( motor::wire::trigger_filter_node_t::filter_data const & d )
+            {
+                float_t const u = ( d.time_rel ) / d.duration;
+                float_t const k = 3.0f;
+                float_t const e = std::exp( -k );
+                return 20.0f * ( std::exp( -k * u ) - e ) / ( 1.0f - e );
+            }, {} );
+            _tfn->connect_signal_is( _f1_kick, motor::share( _time ) );
+
+            _tfn->set_duration( _f1_kick, .4f );
+        }
+
+        for( auto & ani : _animations )
+        {
+            if( ani.name == "mids.animation.a" )
+            {
+                //ani.node->connect_time_is( _tfn->get_signal_os( _f1_kick ).second );
+            }
+        }
+
+        _app_start_node->then( motor::share( _tfn ) );
 
         {
             motor::scene::for_each_node_visitor_t v(
@@ -341,7 +387,9 @@ class my_app : public motor::application::app
                                 angle, motor::math::vec3f_t( 0.0f, 1.0f, 0.0f ) ) );
                         } );
 
-                        auto composer = tcomp->create_trafo_composer<motor::wire::trafo3f_composer_t>( "rotate_kick_head.composer" );
+                        auto composer =
+                            tcomp->create_trafo_composer< motor::wire::trafo3f_composer_t >(
+                                "rotate_kick_head.composer" );
 
                         // connect: composer rot os -> trafo in
                         {
@@ -373,7 +421,7 @@ class my_app : public motor::application::app
             } );
             motor::scene::node_t::traverser( _root ).apply( &v );
         }
-        
+
         _gvw.build( _gv, _app_start_node );
     }
 
@@ -682,11 +730,6 @@ class my_app : public motor::application::app
     //******************************************************************************************************
     void_t init_scene( motor::string_in_t prefix, motor::io::location_cref_t loc ) noexcept
     {
-        // init scene tree
-        // - import the gltf file
-        // - connect animation nodes from the import with
-        // app nodes/slots for easy animation update.
-        // - collect the cameras
         {
             motor::scene::logic_group_t root;
             root.add_component( motor::shared( motor::scene::name_component_t( "intro scene" ) ) );
@@ -725,8 +768,8 @@ class my_app : public motor::application::app
 
                             gltf_time->borrow_time_is()->connect( motor::share( _time ) );
 
-                            _node_dump.emplace_back( motor::share( gltf_time ) ) ;
-                            _node_dump.emplace_back( motor::share( gltf_end ) ) ;
+                            _node_dump.emplace_back( motor::share( gltf_time ) );
+                            _node_dump.emplace_back( motor::share( gltf_end ) );
 
                             _start_node->then( motor::move( gltf_time ) )
                                 ->then( motor::move( gltf_end ) )
@@ -747,6 +790,8 @@ class my_app : public motor::application::app
                                     _cs.emplace_back( csi );
                                 }
                             }
+
+                            _animations = std::move( scene_item->animations ) ;
                         }
                         else
                         {
@@ -816,11 +861,26 @@ class my_app : public motor::application::app
 
         // 4 seconds animation is in sync with the blender export
         {
+#if 1
+            if( _cont_time )
+            {
+                _cur_time += ud.milli_dt;
+            }
+
+            _time->set_and_exchange( float_t( double_t( _cur_time ) / 1000.0 ) );
+#else
             static float_t t = 0.0f;
             t += ud.sec_dt;
-            t = motor::math::fn< float_t >::mod( t, 15.0 );
+            t = motor::math::fn< float_t >::mod( t, 4.0 );
 
             _time->set_and_exchange( t );
+#endif
+        }
+
+        if( !_animations.empty() )
+        {
+            _animations[ _ani_a_id ].weight->set_and_exchange( _ani_mix );
+            _animations[ _ani_b_id ].weight->set_and_exchange( 1.0f - _ani_mix );
         }
 
         // note, this is async, so the values may not be
@@ -1018,6 +1078,35 @@ class my_app : public motor::application::app
     bool_t on_tool(
         this_t::window_id_t const wid, motor::application::app::tool_data_ref_t td ) noexcept
     {
+        {
+            motor::tool::time_info_t ti{ 10000, _cur_time };
+
+            // the timeline stores some state, so it
+            // is defined further above
+            {
+                tl.begin( ti );
+                tl.end();
+                _cur_time = ti.cur_milli;
+            }
+        }
+
+        {
+            auto const res = _pc.do_tool( "player controller" );
+            switch( res )
+            {
+            case motor::tool::player_controller_t::player_state::play:
+                _cont_time = true;
+                break;
+            case motor::tool::player_controller_t::player_state::stop:
+                _cont_time = false;
+                _cur_time = 0;
+                break;
+            case motor::tool::player_controller_t::player_state::pause:
+                _cont_time = false;
+                break;
+            }
+        }
+
         // SECTION: cameras
         {
             if( _cameras.size() > 0 )
@@ -1120,6 +1209,123 @@ class my_app : public motor::application::app
                     _intensity->set_and_exchange( v );
                 }
             }
+            ImGui::Separator();
+
+            // animations
+            {
+                static ImGuiComboFlags flags = 0;
+                motor::vector< char const * > items( _animations.size() );
+                {
+                    size_t i = 0;
+                    for( auto const & e : _animations )
+                    {
+                        items[ i++ ] = e.name.c_str();
+                    }
+                }
+
+                // ani a
+                {
+                    motor::string_t combo_name = "Animation A";
+                    int item_selected_idx = _ani_a_id != size_t( -1 ) ? int_t( _ani_a_id ) : 0;
+                    const char * combo_preview_value = items[ item_selected_idx ];
+                    if( ImGui::BeginCombo( combo_name.c_str(), combo_preview_value, flags ) )
+                    {
+                        for( int n = 0; n < items.size(); n++ )
+                        {
+                            const bool is_selected = ( item_selected_idx == n );
+                            if( ImGui::Selectable( items[ n ], is_selected ) )
+                                item_selected_idx = n;
+
+                            // Set the initial focus when opening the combo (scrolling +
+                            // keyboard navigation focus)
+                            if( is_selected ) ImGui::SetItemDefaultFocus();
+                        }
+                        ImGui::EndCombo();
+
+                        _ani_a_id = size_t( item_selected_idx );
+                    }
+                }
+                // ani b
+                {
+                    motor::string_t combo_name = "Animation B";
+                    int item_selected_idx = _ani_b_id != size_t( -1 ) ? int_t( _ani_b_id ) : 0;
+                    const char * combo_preview_value = items[ item_selected_idx ];
+                    if( ImGui::BeginCombo( combo_name.c_str(), combo_preview_value, flags ) )
+                    {
+                        for( int n = 0; n < items.size(); n++ )
+                        {
+                            const bool is_selected = ( item_selected_idx == n );
+                            if( ImGui::Selectable( items[ n ], is_selected ) )
+                                item_selected_idx = n;
+
+                            // Set the initial focus when opening the combo (scrolling +
+                            // keyboard navigation focus)
+                            if( is_selected ) ImGui::SetItemDefaultFocus();
+                        }
+                        ImGui::EndCombo();
+
+                        _ani_b_id = size_t( item_selected_idx );
+                    }
+                }
+                ImGui::Separator();
+
+                // mix slider
+                {
+                    motor::string_t const slider_name = "mix##" + _animations[ _ani_id ].name;
+                    ImGui::SliderFloat( slider_name.c_str(), &_ani_mix, 0.0f, 1.0f );
+                }
+
+                {
+                    auto const [ b, e ] = _animations[ _ani_a_id ].node->get_time_range();
+                    ImGui::Text( "time_range(a):%d|%d", b, e );
+                }
+                ImGui::SameLine();
+                {
+                    auto const [ b, e ] = _animations[ _ani_b_id ].node->get_time_range();
+                    ImGui::Text( "time_range(b):%d|%d", b, e );
+                }
+
+                {
+                    if( ImGui::Begin( "Some stats" ) )
+                    {
+                        static const size_t max_values = 50000;
+                        static size_t cur_pos = size_t( -1 );
+                        cur_pos = ++cur_pos % max_values;
+
+                        if( ImPlot::BeginPlot( "Line Plots" ) )
+                        {
+                            ImPlot::SetupAxes( "t", "y" );
+                            ImPlot::SetupAxesLimits( 0.0, 20.0, -1.0, 20.0, ImPlotCond_Once );
+
+                            {
+                                static std::array< float_t, max_values > xs1;
+                                static std::array< float_t, max_values > ys1;
+
+                                xs1[ cur_pos ] = _time->get_value();
+                                ys1[ cur_pos ] = _tfn->get_filter_output_signal( _f0 );
+
+                                ImPlot::PlotLine(
+                                    "f: linear", xs1.data(), ys1.data(), int_t( cur_pos ) );
+                            }
+
+                            {
+                                static std::array< float_t, max_values > xs1;
+                                static std::array< float_t, max_values > ys1;
+
+                                xs1[ cur_pos ] = _time->get_value();
+                                ys1[ cur_pos ] = _tfn->get_filter_output_signal( _f1_kick );
+
+                                ImPlot::PlotLine( "f: exp kick trigger", xs1.data(), ys1.data(),
+                                    int_t( cur_pos ) );
+                            }
+
+                            ImPlot::EndPlot();
+                        }
+                    }
+                    ImGui::End();
+                }
+                ImGui::Separator();
+            }
         }
         ImGui::End();
 
@@ -1179,16 +1385,16 @@ class my_app : public motor::application::app
         while( !_async_done );
         release_all_objects();
 
-        motor::release( motor::move( _app_start_node ) ) ;
-        motor::release( motor::move( _start_node ) ) ;
-        motor::release( motor::move( _end_node ) ) ;
+        motor::release( motor::move( _app_start_node ) );
+        motor::release( motor::move( _start_node ) );
+        motor::release( motor::move( _end_node ) );
     }
 
   private:
 
     void_t release_cameras( void_t ) noexcept
     {
-        for( auto & c : _cameras ) motor::release( motor::move( c.second ) ) ;
+        for( auto & c : _cameras ) motor::release( motor::move( c.second ) );
         for( auto & csi : _cs ) motor::release( motor::move( csi.cam ) );
         _cs.clear();
     }
@@ -1201,8 +1407,6 @@ class my_app : public motor::application::app
             motor::release( motor::move( ptr ) );
         }
         _node_dump.clear();
-
-        
     }
 
     void_t release_all_objects( void_t ) noexcept
@@ -1214,7 +1418,7 @@ class my_app : public motor::application::app
         motor::wire::release( motor::move( _scale_os ) );
         motor::wire::release( motor::move( _start_node ) );
         motor::wire::release( motor::move( _end_node ) );
-        motor::wire::release( motor::move( _tfn ) ) ;
+        motor::wire::release( motor::move( _tfn ) );
 
         motor::release( motor::move( _final_so ) );
         motor::release( motor::move( _light_so ) );
