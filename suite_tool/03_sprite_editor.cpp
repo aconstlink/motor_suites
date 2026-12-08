@@ -48,23 +48,6 @@ namespace this_file
             }
 
             {
-                motor::application::window_info_t wi ;
-                wi.x = 100 ;
-                wi.y = 100 ;
-                wi.w = 800 ;
-                wi.h = 600 ;
-                wi.gen = motor::application::graphics_generation::gen4_auto ;
-
-                this_t::send_window_message( this_t::create_window( wi ), 
-                    [&] ( motor::application::app::window_view & wnd )
-                {
-                    wnd.send_message( motor::application::show_message( { true } ) ) ;
-                    wnd.send_message( motor::application::cursor_message_t( { true } ) ) ;
-                    wnd.send_message( motor::application::vsync_message_t( { true } ) ) ;
-                } ) ;
-            }
-
-            {
                 _db = motor::shared( motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" ) ) ;
                 _se = motor::tool::sprite_editor_t( motor::share( _db ) ) ;
                 _se.add_sprite_sheet( "sprite_sheets", motor::io::location_t( "sprite_sheets.motor" ) ) ;

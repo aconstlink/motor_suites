@@ -1,0 +1,6 @@
+set( app_name 00_timed_state_machine )
+motor_vs_src_dir( ${app_name}.cpp )
+add_executable( ${app_name} ${app_name}.cpp )
+target_link_libraries( ${app_name} PRIVATE motor::application motor::platform motor::tool )
+set_target_properties( ${app_name} PROPERTIES FOLDER "suites/suite_animation" )
+install( TARGETS ${app_name} EXPORT suites-targets RUNTIME DESTINATION bin )
