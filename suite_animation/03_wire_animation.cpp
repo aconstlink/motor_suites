@@ -1276,12 +1276,12 @@ class my_app : public motor::application::app
                 }
 
                 {
-                    auto const [ b, e ] = _animations[ _ani_a_id ].node->get_time_range();
+                    auto const [ b, e ] = _animations[ _ani_a_id ].node->get_time_range_as_pair();
                     ImGui::Text( "time_range(a):%d|%d", b, e );
                 }
                 ImGui::SameLine();
                 {
-                    auto const [ b, e ] = _animations[ _ani_b_id ].node->get_time_range();
+                    auto const [ b, e ] = _animations[ _ani_b_id ].node->get_time_range_as_pair();
                     ImGui::Text( "time_range(b):%d|%d", b, e );
                 }
 

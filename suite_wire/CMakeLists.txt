@@ -6,7 +6,14 @@ set( tests
     "02_wire_node.cpp"
     "03_wire_node_w_slots.cpp"
     "04_variables.cpp"
+    "05_trigger_filter_node.cpp"
     )
+
+if( EXISTS "${CMAKE_CURRENT_LIST_DIR}/../motor/wire/kit/time_trafo_node.hpp" )
+    list( APPEND tests "06_time_trafo_node.cpp" )
+else()
+    message( STATUS "Skipping 06_time_trafo_node: motor does not provide time_trafo_node.hpp" )
+endif()
 
 foreach( _test ${tests} )
 
@@ -35,3 +42,5 @@ foreach( _test ${tests} )
       RUNTIME DESTINATION bin )
 
 endforeach()
+
+target_link_libraries( 05_trigger_filter_node PRIVATE motor::gfx motor::format )
