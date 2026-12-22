@@ -1,4 +1,4 @@
-foreach( app_name IN ITEMS 00_timed_state_machine 03_wire_animation )
+foreach( app_name IN ITEMS 00_timed_state_machine 01_animation 03_wire_animation )
     motor_vs_src_dir( ${app_name}.cpp )
     add_executable( ${app_name} ${app_name}.cpp )
     target_link_libraries( ${app_name} PRIVATE motor::application motor::platform motor::tool )
