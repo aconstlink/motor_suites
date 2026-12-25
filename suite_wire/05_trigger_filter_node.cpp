@@ -29,8 +29,6 @@ class my_app : public motor::application::app
 {
     motor_this_typedefs( my_app );
 
-    motor::gfx::primitive_render_3d_mtr_t _prim_render = nullptr;  
-
   private: // wire
 
     using os_float_t = motor::wire::output_slot< float_t >;
@@ -82,8 +80,6 @@ class my_app : public motor::application::app
         motor::release( motor::move( _merger ) );
     }
 
-    
-
     virtual void_t on_init( void_t ) noexcept
     {
 
@@ -128,12 +124,6 @@ class my_app : public motor::application::app
             } );
         }
 #endif
-
-        {
-            motor::gfx::primitive_render_3d_t prim_render;
-            prim_render.init( "my_debug_render" );
-            _prim_render = motor::shared( std::move( prim_render ) );
-        }
 
         // would be linear with input signal
         {
@@ -268,40 +258,6 @@ class my_app : public motor::application::app
         _synced = false;
     }
 
-    //******************************************************************************************************
-    virtual void_t on_graphics( motor::application::app::graphics_data_in_t gd ) noexcept
-    {
-
-        // use the debug_graphics_visitor_t and render the scene
-        {
-
-            //_prim_render->set_view_proj( cam->get_view_matrix(), cam->get_proj_matrix() );
-            _prim_render->prepare_for_rendering();
-        }
-    }
-
-    virtual void_t on_first_frame( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
-    {
-        _prim_render->configure( fe );
-    }
-
-    virtual void_t on_last_frame( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
-    {
-        _prim_render->release( fe );
-    }
-
-    virtual void_t on_render( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
-    {
-        _prim_render->prepare_for_rendering( fe );
-        _prim_render->render( fe );
-    }
-
     //************************************************************************************
     virtual void_t on_frame_done( void_t ) noexcept {}
 
@@ -309,14 +265,11 @@ class my_app : public motor::application::app
     bool_t on_tool(
         this_t::window_id_t const wid, motor::application::app::tool_data_ref_t td ) noexcept
     {
-#if 0
-        {
-            bool_t show = true;
-            ImGui::ShowDemoWindow( &show );
-            ImPlot::ShowDemoWindow( &show );
-        }
-#endif
-        if( ImGui::Begin( "Some stats" ) )
+        auto const * vp = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos( vp->WorkPos );
+        ImGui::SetNextWindowSize( vp->WorkSize );
+        ImGui::Begin( "Trigger Filter Plotter", nullptr,
+            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings );
         {
             if( ImGui::Button( "trigger" ) )
             {
@@ -327,7 +280,10 @@ class my_app : public motor::application::app
             ImGui::SameLine();
             ImGui::SliderFloat( "Auto Trigger Interval", &_auto_trigger_interval, -1.0f, 5.0f );
 
-            if( ImPlot::BeginPlot( "Line Plots" ) )
+            float_t const h = std::max(
+                160.0f, ( ImGui::GetContentRegionAvail().y - ImGui::GetStyle().ItemSpacing.y ) );
+
+            if( ImPlot::BeginPlot( "Line Plots", { -1, h } ) )
             {
                 static const size_t max_values = 1000;
                 static size_t cur_pos = size_t( -1 );
@@ -415,7 +371,6 @@ class my_app : public motor::application::app
         }
         ImGui::End();
 
-        
         return true;
     }
 
@@ -445,8 +400,6 @@ class my_app : public motor::application::app
         motor::wire::release( motor::move( _merger ) );
 
         this_t::release_node_dump();
-
-        motor::release( motor::move( _prim_render ) );
     }
 };
 } // namespace this_file
