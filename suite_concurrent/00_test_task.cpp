@@ -1,23 +1,11 @@
-
+#include <motor/concurrent/task/task.hpp>
 #include <motor/memory/global.h>
-#include <motor/log/global.h>
-#include <motor/concurrent/parallel_for.hpp>
 
-#include <motor/std/string>
-#include <motor/std/vector>
-
-#include <atomic>
-
-int main( int argc, char ** argv )
+int main()
 {
-    {
-        auto t = motor::shared( motor::concurrent::task_t( 
-            [&]( motor::concurrent::task_t::task_funk_param_in_t ){} ) ) ;
-
-        //motor::release( motor::move( t ) ) ;
-        motor::memory::global_t::release( std::move(t) ) ;
-    }
-
-    motor::log::global_t::deinit() ;
-    return motor::memory::global_t::dump_to_std() != 0 ? 1 : 0 ;
+    using task = motor::concurrent::task_t;
+    auto const initial = motor::memory::global::get_sib();
+    auto instance = motor::shared( task( []( task::task_funk_param_in_t ) {} ) );
+    motor::release( motor::move( instance ) );
+    return motor::memory::global::get_sib() == initial ? 0 : 1;
 }

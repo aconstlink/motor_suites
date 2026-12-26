@@ -1,92 +1,61 @@
-
 #include <motor/concurrent/task/loose_thread_scheduler.hpp>
 #include <motor/concurrent/task/task_disconnector.hpp>
-#include <motor/log/global.h>
+#include <motor/memory/global.h>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <thread>
 
-
-using namespace motor::core::types ;
-
-int main( int argc, char ** argv )
+int main()
 {
-    bool_t run_loop = true ;
+    using namespace std::chrono;
+    using task = motor::concurrent::task_t;
+    auto const initial = motor::memory::global::get_sib();
+    std::array<std::atomic_uint, 6> visits{};
+    std::atomic_bool valid{ true };
 
-    auto t0 = motor::shared( motor::concurrent::task_t( [=]( motor::concurrent::task_t::task_funk_param_in_t )
+    auto make_task = [&]( size_t id, int first = -1, int second = -1 )
     {
-        motor::log::global_t::status( "t0" ) ;
-    } ), "t0 task" ) ;
-    
-
-    auto t1 = motor::shared( motor::concurrent::task_t( [=]( motor::concurrent::task_t::task_funk_param_in_t )
-    {
-        motor::log::global_t::status( "t1" ) ;
-    } ), "t1 task" ) ;
-
-    auto t2 = motor::shared( motor::concurrent::task_t( [=]( motor::concurrent::task_t::task_funk_param_in_t )
-    {
-        motor::log::global_t::status( "t2" ) ;
-    } ), "t2 task" ) ;
-
-    auto t3 = motor::shared( motor::concurrent::task_t( [&]( motor::concurrent::task_t::task_funk_param_in_t )
-    {
-        run_loop = false ;
-        motor::log::global_t::status( "good bye" ) ;
-    } ), "t3 task" ) ;
-
-    auto t4 = motor::shared( motor::concurrent::task_t( [=]( motor::concurrent::task_t::task_funk_param_in_t )
-    {
-        std::this_thread::sleep_for( std::chrono::milliseconds(100) ) ;
-
-        motor::log::global_t::status( "t4" ) ;
-    } ), "t4 task" ) ;
-
-    auto t5 = motor::shared( motor::concurrent::task_t( [=]( motor::concurrent::task_t::task_funk_param_in_t )
-    {
-        motor::log::global_t::status( "t5" ) ;
-    } ), "t5 task" ) ;
-
-    // build graph
-    // (t0)-.---(t1)------.-(t2)-(t3)
-    //      '-(t4)-.-(t5)-'
-    {
-        t0->then( motor::move( t1 ) )->then( motor::share( t2 ) )->then( motor::move( t3 ) ) ;
-        t0->then( motor::move( t4 ) )->then( motor::move( t5 ) )->then( motor::move( t2 ) ) ;
-    }
-
-    motor::memory::global_t::dump_to_std() ;
-
-    {
-        motor::concurrent::loose_thread_scheduler lts ;
-        lts.init() ;
-        
-        motor::log::global::status("----- 1st run ----- ") ;
+        return motor::shared( task( [&, id, first, second]( task::task_funk_param_in_t )
         {
-            lts.schedule( motor::share( t0 ) ) ;
+            if( ( first >= 0 && visits[first] != 1 ) || ( second >= 0 && visits[second] != 1 ) )
+                valid = false;
+            if( ++visits[id] != 1 ) valid = false;
+        } ) );
+    };
 
-            while ( run_loop )
+    // t0 --> t1 ------> t2 --> t3
+    //   +--> t4 --> t5 --^
+    auto root = make_task( 0 );
+    auto merge = make_task( 2, 1, 5 );
+    root->then( make_task( 1, 0 ) )->then( motor::share( merge ) )->then( make_task( 3, 2 ) );
+    root->then( make_task( 4, 0 ) )->then( make_task( 5, 4 ) )->then( motor::move( merge ) );
+
+    for( int run = 1; run <= 2; ++run )
+    {
+        for( auto & count : visits ) count = 0;
+        {
+            // Join all outstanding callbacks before inspecting or resetting the counters.
+            motor::concurrent::loose_thread_scheduler scheduler;
+            scheduler.init();
+            scheduler.schedule( motor::share( root ) );
+            auto const deadline = steady_clock::now() + seconds( 5 );
+            while( visits[3] == 0 && steady_clock::now() < deadline )
             {
-                lts.update() ;
+                scheduler.update();
+                std::this_thread::yield();
             }
         }
-
-        run_loop = true ;
-
-        motor::log::global::status("----- 2nd run ----- ") ;
+        for( auto const & count : visits )
+            if( count != 1 ) valid = false;
+        if( !valid )
         {
-            lts.schedule( motor::share( t0 ) ) ;
-
-            while ( run_loop )
-            {
-                lts.update() ;
-            }
+            std::fprintf( stderr, "Invalid task order or count in run %d\n", run );
+            break;
         }
-
-        lts.deinit() ;
     }
 
-    // it is required to disconnect all unknown or ref lost nodes which
-    // are in the graph network for proper resource deallocation.
-    motor::concurrent::task_disconnector_t::disconnect_everyting( motor::move( t0 ) ) ;
-
-    motor::log::global_t::deinit() ;
-    return motor::memory::global_t::dump_to_std() != 0 ? 1 : 0;
+    motor::concurrent::task_disconnector_t::disconnect_everyting( motor::move( root ) );
+    return valid && motor::memory::global::get_sib() == initial ? 0 : 1;
 }

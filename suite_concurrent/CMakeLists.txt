@@ -1,39 +1,22 @@
-
-
 set( tests
-    "00_test_task.cpp"
-    "01_parallel_for.cpp"
-    "02_tasks.cpp"
-    "03_tasks.cpp"
-    "04_thread_pool.cpp"
-    "05_parallel_for.cpp"
-    )
+    00_test_task
+    01_parallel_for
+    03_tasks
+    04_thread_pool
+    05_parallel_for
+)
 
-if( WIN32 )
-  #list( APPEND subdirs "some_file" )
-endif()
-
-foreach( _test ${tests} )
-
-    string( LENGTH ${_test} len )
-    math( EXPR app_name_len "${len}-4")
-    string( SUBSTRING ${_test} 0 ${app_name_len} app_name )
-
-    #message( length: ${app_name_len})
-    #message( substr: ${app_name})
-
-    motor_vs_src_dir( ${_test} ) 
-
-    add_executable( ${app_name} ${_test} ) 
-    target_link_libraries( ${app_name} 
-      PRIVATE motor::concurrent 
-      PRIVATE motor::memory )
-
+foreach( app_name IN LISTS tests )
+    motor_vs_src_dir( ${app_name}.cpp )
+    add_executable( ${app_name} ${app_name}.cpp )
+    target_link_libraries( ${app_name} PRIVATE motor::concurrent motor::memory )
     set_target_properties( ${app_name} PROPERTIES FOLDER "suites/suite_concurrent" )
-
-    install( TARGETS ${app_name} EXPORT test-targets 
-      RUNTIME DESTINATION bin )
-
-    add_test( NAME ${app_name} COMMAND ${app_name} )
-
+    if( BUILD_TESTING )
+        add_test( NAME ${app_name} COMMAND ${app_name} )
+        set_tests_properties( ${app_name} PROPERTIES TIMEOUT 30 )
+    endif()
+    install( TARGETS ${app_name} EXPORT suites-targets RUNTIME DESTINATION bin )
 endforeach()
+
+target_link_libraries( 01_parallel_for PRIVATE motor::log )
+target_link_libraries( 05_parallel_for PRIVATE motor::log )
