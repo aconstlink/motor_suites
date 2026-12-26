@@ -17,21 +17,11 @@ foreach( _test ${tests} )
 
     add_executable( ${app_name} ${_test} ) 
     target_link_libraries( ${app_name} 
-      PRIVATE motor::noise 
-      PRIVATE motor::io 
       PRIVATE motor::concurrent 
       PRIVATE motor::memory
-      PRIVATE motor::application
-      PRIVATE motor::graphics
-      PRIVATE motor::platform
-      PRIVATE motor::gfx
-      PRIVATE motor::geometry
-      PRIVATE motor::format )
+      PRIVATE motor::graphics )
 
     set_target_properties( ${app_name} PROPERTIES FOLDER "suites/suite_graphics_nov" )
-
-    set( data_path ${CMAKE_CURRENT_LIST_DIR} ) 
-    target_compile_definitions( ${app_name} PRIVATE -DDATAPATH="${data_path}")
 
     install( TARGETS ${app_name} EXPORT suites-targets 
       RUNTIME DESTINATION bin )

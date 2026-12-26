@@ -25,9 +25,6 @@ namespace this_file
         motor::gfx::generic_camera_t camera ;
         motor::gfx::primitive_render_2d_t pr ;
 
-        bool_t _draw_grid = true ;
-        bool_t _draw_debug = false ;
-        bool_t _view_preload_extend = false ;
 
         motor::vector< motor::math::vec2f_t > _points ;
 

@@ -15,7 +15,6 @@ namespace this_file
     {
         motor::string_t data ;
 
-        bool_t _pass_send = true ;
 
     public:
 

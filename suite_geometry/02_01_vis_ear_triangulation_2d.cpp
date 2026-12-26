@@ -38,7 +38,6 @@ namespace this_file
         size_t _wid_tool = size_t(-1) ;
         motor::math::vec2f_t _dims = motor::math::vec2f_t( 800.0f ) ;
 
-        bool_t _mouse_down = false ;
         bool_t _lock_point_mouse = false ;
         motor::math::vec2f_t _cur_mouse ;
         size_t _cur_sel_point = size_t(-1) ;

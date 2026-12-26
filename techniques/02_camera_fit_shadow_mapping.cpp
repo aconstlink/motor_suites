@@ -83,7 +83,6 @@ class my_app : public motor::application::app
   private: // post processing and shadow mapping
 
     motor::gfx::hdr_postprocess_pipeline_mtr_t _pp_pipe = nullptr;
-    motor::property::property_sheet_t _pp_sheet;
     bool_t _show_temp_rt = false;
     int_t _temp_rt_index = 0;
 
