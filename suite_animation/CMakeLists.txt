@@ -1,6 +1,6 @@
 
 set( tests
-  00_timed_state_machine 01_animation 03_wire_animation
+  00_timed_state_machine 01_animation
     )
 
 foreach( app_name IN ITEMS ${tests} )
@@ -13,7 +13,3 @@ foreach( app_name IN ITEMS ${tests} )
 endforeach()
 
 target_link_libraries( 01_animation PRIVATE motor::io motor::gfx motor::scene motor::format motor::wire )
-
-target_link_libraries( 03_wire_animation PRIVATE
-    motor::io motor::concurrent motor::memory motor::graphics
-    motor::gfx motor::property motor::format motor::wire )
