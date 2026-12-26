@@ -11,6 +11,7 @@ set( tests
     "07_ppp_hdr.cpp"
     "08_ppp_hdr_fxaa.cpp"
     "09_pr3d_collide.cpp"
+    "11_ppp_ssao.cpp"
     )
 
 foreach( _test ${tests} )
