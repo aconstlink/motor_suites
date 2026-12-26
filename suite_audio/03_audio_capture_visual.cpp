@@ -13,18 +13,6 @@
 #include <algorithm>
 #include <cmath>
 
-namespace motor::audio
-{
-using namespace motor::core::types;
-
-} // namespace motor::audio
-
-namespace audio_widgets
-{
-using namespace motor::core::types;
-
-} // namespace audio_widgets
-
 namespace this_file
 {
 using namespace motor::core::types;
@@ -37,17 +25,11 @@ class my_app : public motor::application::app
     motor::vector< float_t > captured_samples;
     motor::vector< float_t > captured_frequencies;
 
-    motor::audio::envelope_t kix;
-    motor::audio::envelope_t mids;
-    motor::audio::envelope_t his;
-
-    motor::audio::onset_detector kix_detector;
+    motor::audio::onset_detector low_detector;
     motor::audio::onset_detector mid_detector;
 
     motor::tool::imgui_onset_meter low_onset_widget;
     motor::tool::imgui_onset_meter mid_onset_widget;
-
-    int_t low_onset_counter = 0;
 
     virtual void_t on_init( void_t ) noexcept
     {
@@ -90,13 +72,7 @@ class my_app : public motor::application::app
             fb.for_each( 40.0f, 250.0f,
                 [ & ]( size_t const, size_t const g ) { sum += captured_frequencies[ g ]; } );
 
-            // Keep the raw meter and filtered signal in the same squared-amplitude units.
-            kix.update( sum, ad.sec_dt );
-
-            if( kix_detector.update( sum, ad.sec_dt ) )
-            {
-                // detected
-            }
+            low_detector.update( sum, ad.sec_dt );
         }
 
         // mid ( 250 ; 2000 Hz )
@@ -105,29 +81,14 @@ class my_app : public motor::application::app
             fb.for_each( 250.0f, 2000.0f,
                 [ & ]( size_t const, size_t const g ) { sum += captured_frequencies[ g ]; } );
 
-            // Keep the raw meter and filtered signal in the same squared-amplitude units.
-            mids.update( sum, ad.sec_dt );
-
-            if( mid_detector.update( sum, ad.sec_dt ) )
-            {
-                // detected
-            }
+            mid_detector.update( sum, ad.sec_dt );
         }
     }
 
     virtual void_t on_event( window_id_t const,
         motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
     {
-        if( sv.create_changed )
-        {
-            motor::log::global_t::status( "[my_app] : window created" );
-        }
-
-        if( sv.close_changed )
-        {
-            motor::log::global_t::status( "[my_app] : window closed" );
-            this->close();
-        }
+        if( sv.close_changed ) this->close();
     }
 
     virtual bool_t on_tool(
@@ -135,14 +96,9 @@ class my_app : public motor::application::app
     {
         if( ImGui::Begin( "Detection" ) )
         {
-            {
-                ImGui::SameLine();
-                low_onset_widget.draw( "40\n250\nHz", kix_detector );
-            }
-            {
-                ImGui::SameLine();
-                mid_onset_widget.draw( "250\n2000\nHz", mid_detector );
-            }
+            low_onset_widget.draw( "40\n250\nHz", low_detector );
+            ImGui::SameLine();
+            mid_onset_widget.draw( "250\n2000\nHz", mid_detector );
             {
                 float_t peak = 0.0000000001f;
                 for( float_t const value : captured_frequencies )

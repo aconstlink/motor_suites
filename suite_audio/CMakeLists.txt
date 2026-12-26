@@ -1,38 +1,18 @@
-
 set( tests
-    "00_simple_audio_gen.cpp"
-    "01_simple_audio_gen.cpp"
-    "02_audio_capture_helper.cpp"
-    "03_audio_capture_visual.cpp"
-    )
+    00_simple_audio_gen
+    01_simple_audio_gen
+    02_audio_capture_helper
+    03_audio_capture_visual
+)
 
-foreach( _test ${tests} )
-
-    string( LENGTH ${_test} len )
-    math( EXPR app_name_len "${len}-4")
-    string( SUBSTRING ${_test} 0 ${app_name_len} app_name )
-
-    #message( length: ${app_name_len})
-    #message( substr: ${app_name})
-
-    motor_vs_src_dir( ${_test} ) 
-
-    add_executable( ${app_name} ${_test} ) 
-    target_link_libraries( ${app_name} 
-      PRIVATE motor::io 
-      PRIVATE motor::concurrent 
-      PRIVATE motor::memory
-      PRIVATE motor::application
-      PRIVATE motor::graphics
-      PRIVATE motor::platform
-      PRIVATE motor::tool )
-
+foreach( app_name IN LISTS tests )
+    motor_vs_src_dir( ${app_name}.cpp )
+    add_executable( ${app_name} ${app_name}.cpp )
+    target_link_libraries( ${app_name} PRIVATE motor::audio motor::memory motor::platform motor::log )
     set_target_properties( ${app_name} PROPERTIES FOLDER "suites/suite_audio" )
+    install( TARGETS ${app_name} EXPORT suites-targets RUNTIME DESTINATION bin )
+endforeach()
 
-    set( data_path ${CMAKE_CURRENT_LIST_DIR} ) 
-    target_compile_definitions( ${app_name} PRIVATE -DDATAPATH="${data_path}")
-
-    install( TARGETS ${app_name} EXPORT suites-targets 
-      RUNTIME DESTINATION bin )
-
+foreach( app_name IN ITEMS 00_simple_audio_gen 01_simple_audio_gen 03_audio_capture_visual )
+    target_link_libraries( ${app_name} PRIVATE motor::application motor::tool motor::concurrent )
 endforeach()

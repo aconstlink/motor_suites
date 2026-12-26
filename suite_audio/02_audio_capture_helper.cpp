@@ -1,58 +1,47 @@
-
-
-#include <motor/platform/global.h>
-
 #include <motor/platform/audio/audio_capture_helper.h>
-
-#include <motor/log/global.h>
 #include <motor/memory/global.h>
-#include <motor/concurrent/global.h>
-#include <motor/concurrent/parallel_for.hpp>
+#include <motor/log/global.h>
 
-#include <future>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <thread>
 
-int main( int argc, char ** argv )
+int main()
 {
-    using namespace motor::core::types ;
-
-    motor::vector< float_t > samples ;
-
-    motor::platform::audio_capture_helper_mtr_t hlp = 
-        motor::platform::audio_capture_helper_t::create() ;
-
-    if( hlp == nullptr ) return 1 ;
-
-    hlp->init( motor::audio::channels::mono, motor::audio::frequency::freq_48k ) ;
-
+    using namespace std::chrono;
+    motor::platform::audio_capture_helper_mtr_t helper =
+        motor::platform::audio_capture_helper_t::create();
+    if( !helper || !helper->init( motor::audio::channels::mono, motor::audio::frequency::freq_48k ) )
     {
-        hlp->start() ;
-
-        typedef std::chrono::high_resolution_clock __clock_t ;
-        __clock_t::time_point tp = __clock_t::now() ;
-
-        while( std::chrono::duration_cast<std::chrono::seconds>( __clock_t::now() - tp ) < std::chrono::seconds( 10 ) )
-        {
-            if( hlp->capture( samples ) )
-            {
-                // print data
-                {
-                    float_t accum = 0.0f ;
-                    for( auto const s : samples ) accum += s ;
-
-                    motor::log::global_t::status( "[" + motor::to_string( samples.size() ) + "] : " + 
-                        motor::to_string(accum / float_t(samples.size()))  ) ;
-                }
-                samples.clear() ;
-            }
-        }
-
-        hlp->stop() ;
+        std::fprintf( stderr, "Could not initialize system audio capture.\n" );
+        if( helper ) motor::release( motor::move( helper ) );
+        motor::log::global::deinit();
+        return 1;
     }
 
-    hlp->release() ;
+    helper->start();
+    {
+        motor::vector<float> samples;
+        auto const deadline = steady_clock::now() + seconds( 10 );
+        while( steady_clock::now() < deadline )
+        {
+            samples.clear();
+            if( !helper->capture( samples ) || samples.empty() )
+            {
+                std::this_thread::sleep_for( milliseconds( 1 ) );
+                continue;
+            }
 
-    motor::release( motor::move( hlp ) ) ;
-    motor::memory::global_t::dump_to_std() ;
-
-    return 0 ;
+            double sum = 0.0;
+            for( double const sample : samples ) sum += sample * sample;
+            std::printf( "[%zu] RMS %.6f\n", samples.size(), std::sqrt( sum / samples.size() ) );
+        }
+    }
+    helper->stop();
+    helper->release();
+    motor::release( motor::move( helper ) );
+    motor::log::global::deinit();
+    motor::memory::global::dump_to_std();
+    return 0;
 }
