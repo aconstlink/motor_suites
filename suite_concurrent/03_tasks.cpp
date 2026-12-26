@@ -7,21 +7,23 @@
 #include <cstdio>
 #include <thread>
 
-int main()
+using namespace motor::core::types;
+
+int_t main( void_t )
 {
     using namespace std::chrono;
     using task = motor::concurrent::task_t;
     auto const initial = motor::memory::global::get_sib();
-    std::array<std::atomic_uint, 6> visits{};
-    std::atomic_bool valid{ true };
+    std::array< std::atomic< uint_t >, 6 > visits{};
+    std::atomic< bool_t > valid{ true };
 
-    auto make_task = [&]( size_t id, int first = -1, int second = -1 )
+    auto const make_task = [ & ]( size_t const id, int_t const first = -1, int_t const second = -1 )
     {
-        return motor::shared( task( [&, id, first, second]( task::task_funk_param_in_t )
+        return motor::shared( task( [ &, id, first, second ]( task::task_funk_param_in_t )
         {
-            if( ( first >= 0 && visits[first] != 1 ) || ( second >= 0 && visits[second] != 1 ) )
+            if( ( first >= 0 && visits[ first ] != 1 ) || ( second >= 0 && visits[ second ] != 1 ) )
                 valid = false;
-            if( ++visits[id] != 1 ) valid = false;
+            if( ++visits[ id ] != 1 ) valid = false;
         } ) );
     };
 
@@ -32,7 +34,7 @@ int main()
     root->then( make_task( 1, 0 ) )->then( motor::share( merge ) )->then( make_task( 3, 2 ) );
     root->then( make_task( 4, 0 ) )->then( make_task( 5, 4 ) )->then( motor::move( merge ) );
 
-    for( int run = 1; run <= 2; ++run )
+    for( int_t run = 1; run <= 2; ++run )
     {
         for( auto & count : visits ) count = 0;
         {
@@ -41,7 +43,7 @@ int main()
             scheduler.init();
             scheduler.schedule( motor::share( root ) );
             auto const deadline = steady_clock::now() + seconds( 5 );
-            while( visits[3] == 0 && steady_clock::now() < deadline )
+            while( visits[ 3 ] == 0 && steady_clock::now() < deadline )
             {
                 scheduler.update();
                 std::this_thread::yield();

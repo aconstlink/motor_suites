@@ -1,7 +1,9 @@
 #include <motor/concurrent/task/task.hpp>
 #include <motor/memory/global.h>
 
-int main()
+using namespace motor::core::types;
+
+int_t main( void_t )
 {
     using task = motor::concurrent::task_t;
     auto const initial = motor::memory::global::get_sib();

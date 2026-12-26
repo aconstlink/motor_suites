@@ -2,39 +2,48 @@
 #include <motor/memory/global.h>
 #include <motor/log/global.h>
 #include <atomic>
-#include <vector>
+#include <motor/std/vector>
 
-int main()
+using namespace motor::core::types;
+
+int_t main( void_t )
 {
-    using range = motor::concurrent::range_1d<size_t>;
+    using range = motor::concurrent::range_1d< size_t >;
     auto const initial = motor::memory::global::get_sib();
-    // Both dimensions must reach the parallel path.
-    constexpr size_t rows = 128;
-    constexpr size_t columns = 256;
-    std::vector<std::atomic_uint> visits( rows * columns );
-    std::atomic_bool valid{ true };
-
-    motor::concurrent::parallel_for<size_t>( range( rows ), [&]( range const & outer )
+    bool_t const ok = []
     {
-        if( outer.end() > rows || outer.begin() > outer.end() )
+        // Both dimensions must reach the parallel path.
+        constexpr size_t rows = 128;
+        constexpr size_t columns = 256;
+        motor::vector< std::atomic< uint_t > > visits( rows * columns );
+        std::atomic< bool_t > valid{ true };
+
+        motor::concurrent::parallel_for< size_t >( range( rows ), [ & ]( range const & outer )
         {
-            valid = false;
-            return;
-        }
-        for( size_t row = outer.begin(); row < outer.end(); ++row )
-        {
-            motor::concurrent::parallel_for<size_t>( range( columns ), [&, row]( range const & inner )
+            if( outer.end() > rows || outer.begin() > outer.end() )
             {
-                if( inner.end() > columns || inner.begin() > inner.end() )
+                valid = false;
+                return;
+            }
+            for( size_t row = outer.begin(); row < outer.end(); ++row )
+            {
+                motor::concurrent::parallel_for< size_t >( range( columns ),
+                    [ &, row ]( range const & inner )
                 {
-                    valid = false;
-                    return;
-                }
-                for( size_t col = inner.begin(); col < inner.end(); ++col )
-                    ++visits[row * columns + col];
-            } );
-        }
-    } );
+                    if( inner.end() > columns || inner.begin() > inner.end() )
+                    {
+                        valid = false;
+                        return;
+                    }
+                    for( size_t col = inner.begin(); col < inner.end(); ++col )
+                        ++visits[ row * columns + col ];
+                } );
+            }
+        } );
+        for( auto const & hits : visits )
+            if( hits != 1 ) return false;
+        return valid.load();
+    }();
 
     motor::concurrent::global::deinit();
     motor::log::global::deinit();
@@ -43,7 +52,5 @@ int main()
         motor::memory::global::dump_to_std();
         return 2;
     }
-    for( auto const & hits : visits )
-        if( hits != 1 ) return 1;
-    return valid ? 0 : 1;
+    return ok ? 0 : 1;
 }
