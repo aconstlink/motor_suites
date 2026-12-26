@@ -21,7 +21,7 @@ using namespace motor::core::types ;
 //*******************************************************************************
 void_t test_1( motor::io::database_mtr_t db )
 {
-    motor::msl::database_mtr_t ndb = motor::memory::create_ptr( motor::msl::database_t() ) ;
+    motor::msl::database_mtr_t ndb = motor::shared( motor::msl::database_t() ) ;
     motor::vector< motor::io::location_t > shader_locations = {
         motor::io::location_t( "test_01.lib_a.msl" ),
         motor::io::location_t( "test_01.lib_b.msl" ),
@@ -67,13 +67,13 @@ void_t test_1( motor::io::database_mtr_t db )
             int const bp = 0 ;
         }
     }
-    motor::memory::release_ptr( ndb ) ;
+    motor::release( motor::move( ndb ) ) ;
 }
 
 //*******************************************************************************
 void_t test_2( motor::io::database_mtr_t db )
 {
-    motor::msl::database_mtr_t ndb = motor::memory::create_ptr( motor::msl::database_t() ) ;
+    motor::msl::database_mtr_t ndb = motor::shared( motor::msl::database_t() ) ;
     motor::vector< motor::io::location_t > shader_locations = {
         motor::io::location_t( "shaders.test_if.msl" )
     };
@@ -113,12 +113,12 @@ void_t test_2( motor::io::database_mtr_t db )
         }
     }
 
-    motor::memory::release_ptr( ndb ) ;
+    motor::release( motor::move( ndb ) ) ;
 }
 
 void_t test_3( motor::io::database_mtr_t db )
 {
-    motor::msl::database_mtr_t ndb = motor::memory::create_ptr( motor::msl::database_t() ) ;
+    motor::msl::database_mtr_t ndb = motor::shared( motor::msl::database_t() ) ;
     motor::vector< motor::io::location_t > shader_locations = {
         motor::io::location_t( "shaders.build_ins.msl" )
     };
@@ -161,7 +161,7 @@ void_t test_3( motor::io::database_mtr_t db )
 
 void_t test_4( motor::io::database_mtr_t db )
 {
-    motor::msl::database_mtr_t ndb = motor::memory::create_ptr( motor::msl::database_t() ) ;
+    motor::msl::database_mtr_t ndb = motor::shared( motor::msl::database_t() ) ;
     motor::vector< motor::io::location_t > shader_locations = {
         motor::io::location_t( "shaders.main_early_return.msl" )
     };
@@ -204,7 +204,7 @@ void_t test_4( motor::io::database_mtr_t db )
 
 void_t test_5( motor::io::database_mtr_t db )
 {
-    motor::msl::database_mtr_t ndb = motor::memory::create_ptr( motor::msl::database_t() ) ;
+    motor::msl::database_mtr_t ndb = motor::shared( motor::msl::database_t() ) ;
     motor::vector< motor::io::location_t > shader_locations = {
         motor::io::location_t( "shaders.inout.msl" )
     };
@@ -248,7 +248,7 @@ void_t test_5( motor::io::database_mtr_t db )
 
 int main( int argc, char ** argv )
 {
-    motor::io::database_mtr_t db = motor::memory::create_ptr( 
+    motor::io::database_mtr_t db = motor::shared(
         motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" ) ) ;
 
     
@@ -261,7 +261,7 @@ int main( int argc, char ** argv )
     //test_6( db ) ;
     
 
-    motor::memory::release_ptr( db ) ;
+    motor::release( motor::move( db ) ) ;
 
 
     motor::concurrent::global_t::deinit() ;

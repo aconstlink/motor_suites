@@ -51,7 +51,7 @@ int main( int argc, char ** argv )
 
     hlp->release() ;
 
-    motor::memory::release_ptr( hlp ) ;
+    motor::release( motor::move( hlp ) ) ;
     motor::memory::global_t::dump_to_std() ;
 
     return 0 ;

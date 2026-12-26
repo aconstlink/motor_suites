@@ -47,7 +47,7 @@ int main( int argc, char ** argv )
     // 2. make a store operation
     // 3. a monitor should trigger
     {
-        motor::io::monitor_mtr_t mon = motor::memory::create_ptr( motor::io::monitor_t() ) ;
+        motor::io::monitor_mtr_t mon = motor::shared( motor::io::monitor_t() ) ;
         motor::io::database db( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
 
         db.attach( motor::share( mon ) ) ;
@@ -80,7 +80,7 @@ int main( int argc, char ** argv )
         db.detach( mon ) ;
 
         db.dump_to_std() ;
-        motor::memory::release_ptr( mon ) ;
+        motor::release( motor::move( mon ) ) ;
     }
 
     motor::io::global_t::deinit() ;

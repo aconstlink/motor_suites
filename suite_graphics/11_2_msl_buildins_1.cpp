@@ -34,7 +34,7 @@ namespace this_file
         motor::graphics::msl_object_mtr_t msl_obj ;
         motor::graphics::msl_object_mtr_t msl_lib_obj ;
 
-        motor::io::monitor_mtr_t mon = motor::memory::create_ptr( motor::io::monitor_t() ) ;
+        motor::io::monitor_mtr_t mon = motor::shared( motor::io::monitor_t() ) ;
         motor::io::database db = motor::io::database( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
 
         motor::vector< motor::graphics::msl_object_ptr_t > reconfigs ;
@@ -201,7 +201,7 @@ namespace this_file
                             var->set( "checker_board" ) ;
                         }
 
-                        mslo.add_variable_set( motor::memory::create_ptr( std::move( vars ), "a variable set" ) ) ;
+                        mslo.add_variable_set( motor::shared( std::move( vars ), "a variable set" ) ) ;
                     }
 
                     msl_obj = motor::shared( std::move( mslo ) ) ;

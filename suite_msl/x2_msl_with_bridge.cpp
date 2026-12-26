@@ -20,8 +20,8 @@ using namespace motor::core::types ;
 int main( int argc, char ** argv )
 {
     // create a database for the project
-    motor::io::database_mtr_t db = motor::memory::create_ptr( motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" ) ) ;
-    motor::msl::database_mtr_t msl_db = motor::memory::create_ptr(  motor::msl::database_t() ) ;
+    motor::io::database_mtr_t db = motor::shared( motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" ) ) ;
+    motor::msl::database_mtr_t msl_db = motor::shared(  motor::msl::database_t() ) ;
 
     // test lib
     {

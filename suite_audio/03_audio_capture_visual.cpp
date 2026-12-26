@@ -181,7 +181,7 @@ int main( motor::core::types::void_t )
 
     auto const ret = carrier->exec();
 
-    motor::memory::release_ptr( carrier );
+    motor::release( motor::move( carrier ) );
 
     motor::concurrent::global::deinit();
     motor::log::global::deinit();

@@ -454,7 +454,7 @@ int main( int argc, char ** argv )
     
     auto const ret = carrier->exec() ;
     
-    motor::memory::release_ptr( carrier ) ;
+    motor::release( motor::move( carrier ) ) ;
 
     motor::io::global::deinit() ;
     motor::concurrent::global::deinit() ;

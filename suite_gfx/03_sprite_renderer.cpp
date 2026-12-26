@@ -83,12 +83,12 @@ namespace this_file
                     if( auto * ii = dynamic_cast<motor::format::image_item_mtr_t>( items[i].get() ); ii != nullptr )
                     {
                         img.append( *ii->img ) ;
-                        motor::memory::release_ptr( ii->img ) ;
-                        motor::memory::release_ptr( ii ) ;
+                        motor::release( motor::move( ii->img ) ) ;
+                        motor::release( motor::move( ii ) ) ;
                     }
                     else
                     {
-                        motor::memory::release_ptr( ii ) ;
+                        motor::release( motor::move( ii ) ) ;
                         std::exit( 1 ) ;
                     }
                 }
@@ -101,7 +101,7 @@ namespace this_file
                     .set_filter( motor::graphics::texture_filter_mode::min_filter, motor::graphics::texture_filter_type::nearest )
                     .set_filter( motor::graphics::texture_filter_mode::mag_filter, motor::graphics::texture_filter_type::nearest );
 
-                motor::memory::release_ptr( mod_reg ) ;
+                motor::release( motor::move( mod_reg ) ) ;
             }
 
             sr.init( "my_sprite_render", "image_array" ) ;
@@ -204,7 +204,7 @@ int main( int argc, char ** argv )
     
     auto const ret = carrier->exec() ;
     
-    motor::memory::release_ptr( carrier ) ;
+    motor::release( motor::move( carrier ) ) ;
     
     motor::io::global::deinit() ;
     motor::concurrent::global::deinit() ;

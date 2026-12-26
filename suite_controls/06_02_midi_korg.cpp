@@ -147,7 +147,7 @@ int main( int argc, char ** argv )
         }
     }
 
-    motor::memory::release_ptr( carrier ) ;
+    motor::release( motor::move( carrier ) ) ;
     motor::log::global::deinit() ;
     motor::memory::global_t::dump_to_std() ;
 

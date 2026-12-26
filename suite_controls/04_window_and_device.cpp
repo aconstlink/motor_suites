@@ -20,8 +20,8 @@ int main( int argc, char ** argv )
 
     auto fut_update_loop = std::async( std::launch::async, [&]( void_t )
     {
-        motor::application::window_message_listener_mtr_t msgl_out = motor::memory::create_ptr<
-            motor::application::window_message_listener>( "[out] : message listener" ) ;
+        motor::application::window_message_listener_mtr_t msgl_out = motor::shared(
+            motor::application::window_message_listener(), "[out] : message listener" ) ;
 
         motor::controls::ascii_device_mtr_t ascii_dev = nullptr ;
         motor::controls::three_device_mtr_t mouse_dev = nullptr ;
@@ -204,13 +204,13 @@ int main( int argc, char ** argv )
                 }
             }
 
-            motor::memory::release_ptr( wnd ) ;
+            motor::release( motor::move( wnd ) ) ;
         }
 
-        motor::memory::release_ptr( ascii_dev ) ;
-        motor::memory::release_ptr( mouse_dev ) ;
+        motor::release( motor::move( ascii_dev ) ) ;
+        motor::release( motor::move( mouse_dev ) ) ;
         
-        motor::memory::release_ptr( msgl_out ) ;
+        motor::release( motor::move( msgl_out ) ) ;
     }) ;
 
     // end the program by closing the carrier
@@ -222,7 +222,7 @@ int main( int argc, char ** argv )
 
     auto const ret = carrier->exec() ;
     
-    motor::memory::release_ptr( carrier ) ;
+    motor::release( motor::move( carrier ) ) ;
 
     motor::log::global::deinit() ;
     motor::concurrent::global::deinit() ;

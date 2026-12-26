@@ -1,77 +1,40 @@
-
-
 #include <motor/application/window/window.h>
 #include <motor/application/window/window_message_listener.h>
-
-#include <motor/log/global.h>
 #include <motor/memory/global.h>
 
-namespace this_file
+int main()
 {
-    using namespace motor::core::types ;
+    using namespace motor::application;
+    auto const initial = motor::memory::global::get_sib();
+    window_mtr_t win = motor::shared( window_t(), "[test] : window" );
 
-
-    class my_window : public motor::application::window
+    // Transfer the only reference to the window.
     {
-        // does nothing in this test
-        virtual void_t check_for_messages( void_t ) noexcept 
-        {
-        }
-    };
-    motor_typedef( my_window ) ;
-
-}
-
-
-int main( int argc, char ** argv )
-{
-    this_file::my_window_mtr_t win = motor::memory::create_ptr( 
-        this_file::my_window(), "[test] : my_window" ) ;
-
-    // #1 test in-listener
+        window_message_listener_mtr_t lsn =
+            motor::shared( window_message_listener_t(), "[test] : in unique" );
+        win->register_in( motor::unique( lsn ) );
+    }
     {
-        motor::application::window_message_listener_mtr_t lsn = motor::memory::create_ptr( 
-            motor::application::window_message_listener_t(), "[test] : in listener #1" ) ;
-        
-        win->register_in( motor::unique(lsn) ) ;
+        window_message_listener_mtr_t lsn =
+            motor::shared( window_message_listener_t(), "[test] : out unique" );
+        win->register_out( motor::unique( lsn ) );
     }
 
-    // #2 test in-listener
+    // Give the window a second reference and release the local one.
     {
-        motor::application::window_message_listener_mtr_t lsn = motor::memory::create_ptr( 
-            motor::application::window_message_listener_t(), "[test] : in listener #2" ) ;
-        
-        win->register_in( motor::share(lsn) ) ;
-
-        // passed shared ptr to function, so need to 
-        // release our instance here
-        motor::memory::release_ptr( lsn ) ;
+        window_message_listener_mtr_t lsn =
+            motor::shared( window_message_listener_t(), "[test] : in shared" );
+        win->register_in( motor::share( lsn ) );
+        motor::release( motor::move( lsn ) );
+    }
+    {
+        window_message_listener_mtr_t lsn =
+            motor::shared( window_message_listener_t(), "[test] : out shared" );
+        win->register_out( motor::share( lsn ) );
+        motor::release( motor::move( lsn ) );
     }
 
-    // #3 test out-listener
-    {
-        motor::application::window_message_listener_mtr_t lsn = motor::memory::create_ptr( 
-            motor::application::window_message_listener_t(), "[test] : out listener #1" ) ;
-        
-        win->register_out( motor::share(lsn) ) ;
-
-        // passed shared ptr to function, so need to 
-        // release our instance here
-        motor::memory::release_ptr( lsn ) ;
-    }
-
-    // #4 test out-listener
-    {
-        motor::application::window_message_listener_mtr_t lsn = motor::memory::create_ptr( 
-            motor::application::window_message_listener_t(), "[test] : out listener #2" ) ;
-        
-        win->register_out( motor::unique(lsn) ) ;
-    }
-
-    motor::memory::release_ptr( win ) ;
-
-    motor::log::global::deinit() ;
-    motor::memory::global::dump_to_std() ;
-
-    return 0 ;
+    motor::release( motor::move( win ) );
+    motor::memory::global::dump_to_std();
+    return motor::memory::global::get_sib() == initial ? 0 : 1;
 }

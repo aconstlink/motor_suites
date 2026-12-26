@@ -51,7 +51,7 @@ int main( int argc, char ** argv )
         }
     }
 
-    motor::memory::release_ptr( mod_reg ) ;
+    motor::release( motor::move( mod_reg ) ) ;
 
     motor::scene::global::deinit() ;
     motor::io::global_t::deinit() ;

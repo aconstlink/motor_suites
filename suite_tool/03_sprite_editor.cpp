@@ -67,7 +67,7 @@ namespace this_file
         //************************************************************************
         virtual void_t on_shutdown( void_t ) noexcept 
         {
-            motor::memory::release_ptr( motor::move( _db ) ) ;
+            motor::release( motor::move( _db ) ) ;
         }
 
         //************************************************************************

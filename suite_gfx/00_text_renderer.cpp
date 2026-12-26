@@ -92,15 +92,15 @@ namespace this_file
                 if( auto * ii = dynamic_cast<motor::format::glyph_atlas_item_mtr_t>( fitem.get() ); ii != nullptr )
                 {
                     tr.init( "my_text_render", motor::move( ii->obj ) ) ;
-                    motor::memory::release_ptr( ii ) ;
+                    motor::release( motor::move( ii ) ) ;
                 }
                 else
                 {
-                    motor::memory::release_ptr( ii ) ;
+                    motor::release( motor::move( ii ) ) ;
                     std::exit( 1 ) ;
                 }
 
-                motor::memory::release_ptr( mod_reg ) ;
+                motor::release( motor::move( mod_reg ) ) ;
             }
         }
 
@@ -176,7 +176,7 @@ int main( int argc, char ** argv )
     
     auto const ret = carrier->exec() ;
     
-    motor::memory::release_ptr( carrier ) ;
+    motor::release( motor::move( carrier ) ) ;
 
     motor::io::global::deinit() ;
     motor::concurrent::global::deinit() ;

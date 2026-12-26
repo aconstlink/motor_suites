@@ -31,7 +31,7 @@ int main( int argc, char ** argv )
 
     
 
-    motor::memory::release_ptr( mod_reg ) ;
+    motor::release( motor::move( mod_reg ) ) ;
 
     motor::io::global_t::deinit() ;
     motor::log::global_t::deinit() ;

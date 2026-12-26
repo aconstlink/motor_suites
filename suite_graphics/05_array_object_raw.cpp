@@ -560,7 +560,7 @@ namespace this_file
                         var->set( "the_scene.0" ) ;
                     }
 
-                    fb_msl->add_variable_set( motor::memory::create_ptr( std::move(vars), "a variable set" ) ) ;
+                    fb_msl->add_variable_set( motor::shared( std::move(vars), "a variable set" ) ) ;
                 }
             }
 
@@ -819,7 +819,7 @@ int main( int argc, char ** argv )
     
     auto const ret = carrier->exec() ;
     
-    motor::memory::release_ptr( carrier ) ;
+    motor::release( motor::move( carrier ) ) ;
 
     motor::io::global::deinit() ;
     motor::concurrent::global::deinit() ;

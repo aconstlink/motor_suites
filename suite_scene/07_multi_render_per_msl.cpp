@@ -711,11 +711,11 @@ class my_app : public motor::application::app
 
     virtual void_t on_shutdown( void_t ) noexcept
     {
-        motor::memory::release_ptr( motor::move( _selected ) );
-        motor::memory::release_ptr( _root );
-        motor::memory::release_ptr( root_so );
-        motor::memory::release_ptr( _camera_0 );
-        motor::memory::release_ptr( _camera_1 );
+        motor::release( motor::move( _selected ) );
+        motor::release( motor::move( _root ) );
+        motor::release( motor::move( root_so ) );
+        motor::release( motor::move( _camera_0 ) );
+        motor::release( motor::move( _camera_1 ) );
 
         motor::release( motor::move( _mslm ) );
     }

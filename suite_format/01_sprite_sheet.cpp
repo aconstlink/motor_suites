@@ -73,12 +73,12 @@ int main( int argc, char ** argv )
                     if( auto * ii = dynamic_cast<motor::format::image_item_mtr_t>( futures[i].get() ) ; ii != nullptr )
                     {
                         imgs.append( *ii->img ) ;
-                        motor::memory::release_ptr( ii->img ) ;
-                        motor::memory::release_ptr( ii ) ;
+                        motor::release( motor::move( ii->img ) ) ;
+                        motor::release( motor::move( ii ) ) ;
                     }
                     else
                     {
-                        motor::memory::release_ptr( ii ) ;
+                        motor::release( motor::move( ii ) ) ;
                         std::exit( 1 ) ;
                     }
 
@@ -144,7 +144,7 @@ int main( int argc, char ** argv )
                 }
             }
 
-            motor::memory::release_ptr( ni ) ;
+            motor::release( motor::move( ni ) ) ;
         }
     }
     
@@ -200,7 +200,7 @@ int main( int argc, char ** argv )
         if( auto * si = dynamic_cast<motor::format::status_item_mtr_t>(item.get()); si != nullptr )
         {
             motor::log::global_t::status( si->msg ) ;
-            motor::memory::release_ptr( si ) ;
+            motor::release( motor::move( si ) ) ;
         }
     }
 
@@ -219,16 +219,16 @@ int main( int argc, char ** argv )
             if( auto * si = dynamic_cast<motor::format::status_item_mtr_t>(ex_item.get()); si != nullptr )
             {
                 motor::log::global_t::status( si->msg ) ;
-                motor::memory::release_ptr( si ) ;
+                motor::release( motor::move( si ) ) ;
             }
 
-            motor::memory::release_ptr( ni ) ;
+            motor::release( motor::move( ni ) ) ;
         }
     }
 
     sheets.~vector() ;
 
-    motor::memory::release_ptr( mod_reg ) ;
+    motor::release( motor::move( mod_reg ) ) ;
 
     motor::io::global_t::deinit() ;
     motor::log::global_t::deinit() ;

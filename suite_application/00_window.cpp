@@ -1,39 +1,14 @@
-
-
 #include <motor/application/window/window.h>
-
-#include <motor/log/global.h>
 #include <motor/memory/global.h>
 
-namespace this_file
+int main()
 {
-    using namespace motor::core::types ;
+    auto const initial = motor::memory::global::get_sib();
 
-    class my_window : public motor::application::window
-    {
-        // no instance calling this one here.
-        virtual void_t check_for_messages( void_t ) noexcept 
-        {
+    motor::application::window_mtr_t win =
+        motor::shared( motor::application::window_t(), "[test] : window" );
+    motor::release( motor::move( win ) );
 
-        }
-    };
-    motor_typedef( my_window ) ;
-}
-
-
-int main( int argc, char ** argv )
-{
-    this_file::my_window_mtr_t win = motor::memory::create_ptr( 
-        this_file::my_window(), "[test] : my_window" ) ;
-
-    // some testing here
-    {
-    }
-
-    motor::memory::release_ptr( win ) ;
-
-    motor::log::global::deinit() ;
-    motor::memory::global::dump_to_std() ;
-
-    return 0 ;
+    motor::memory::global::dump_to_std();
+    return motor::memory::global::get_sib() == initial ? 0 : 1;
 }

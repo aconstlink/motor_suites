@@ -35,7 +35,7 @@ namespace this_file
     my_class_mtr_t do_something_value( my_class_mtr_safe_t ptr )
     {
         ptr->set( 10 ) ;
-        return motor::memory::release_ptr( ptr ) ;
+        return motor::release( motor::move( ptr ) ) ;
     }
 }
 

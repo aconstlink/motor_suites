@@ -1,312 +1,85 @@
-
-
 #include <motor/application/window/window.h>
 #include <motor/application/window/window_message_listener.h>
-
-#include <motor/log/global.h>
 #include <motor/memory/global.h>
-#include <thread>
-#include <future>
+
 #include <chrono>
+#include <cstdio>
+#include <future>
+#include <thread>
 
-namespace this_file
+namespace
 {
-    using namespace motor::core::types ;
+    using namespace motor::application;
 
-    // ********************************************************************************************
-    class my_window : public motor::application::window
+    bool receive_resize( window_message_listener_t & listener, resize_message const & expected,
+        char const * receiver )
     {
-        using base_t = motor::application::window ;
-        motor_this_typedefs( my_window ) ;
-
-        motor::application::window_message_listener_mtr_t _lsn = nullptr ;
-
-    public:
-        
-        virtual void_t check_for_messages( void_t ) noexcept 
+        using namespace std::chrono;
+        auto const deadline = steady_clock::now() + seconds( 3 );
+        window_message_listener_t::state_vector state;
+        while( !listener.swap_and_reset( state ) )
         {
-            motor::application::window_message_listener_t::state_vector sv ;
-            if( _lsn->swap_and_reset( sv ) )
+            if( steady_clock::now() >= deadline )
             {
-                if( sv.resize_changed )
-                {
-                    motor::log::global_t::status("my_window received resize message") ;
-                }
-
-                if( sv.close_changed )
-                {
-                    motor::log::global_t::status("my_window received close message") ;
-                }
-
-                if( sv.dpi_msg_changed )
-                {
-                    motor::log::global_t::status("my_window received dpi message") ;
-                }
-
-                if( sv.fulls_msg_changed )
-                {
-                    motor::log::global_t::status("my_window received full screen message") ;
-                }
-
-                if( sv.msize_msg_changed )
-                {
-                    motor::log::global_t::status("my_window received screen size message") ;
-                }
-
-                if( sv.show_changed )
-                {
-                    motor::log::global_t::status("my_window received show message") ;
-                }
-
-                if( sv.vsync_msg_changed )
-                {
-                    motor::log::global_t::status("my_window received vsync message") ;
-                }
+                std::fprintf( stderr, "%s timed out waiting for resize\n", receiver );
+                return false;
             }
+            std::this_thread::sleep_for( milliseconds( 1 ) );
         }
 
-    public:
-
-        void_t emu_messages( void_t ) noexcept
-        {
-            // test message
-            {
-                motor::application::resize_message msg ;
-                msg.x = 0 ;
-                msg.y = 0 ;
-                msg.w = 800 ;
-                msg.w = 600 ;
-
-                this->foreach_out( [&]( motor::application::iwindow_message_listener_mtr_t ptr ) 
-                {
-                    ptr->on_message( msg ) ;
-                } ) ;
-            }
-
-            // test message
-            {
-                motor::application::vsync_message msg ;
-                msg.on_off = true ;
-
-                this->foreach_out( [&]( motor::application::iwindow_message_listener_mtr_t ptr ) 
-                {
-                    ptr->on_message( msg ) ;
-                } ) ;
-            }
-
-            // test message
-            {
-                motor::application::fullscreen_message msg { motor::application::three_state::on } ;
-
-                this->foreach_out( [&]( motor::application::iwindow_message_listener_mtr_t ptr ) 
-                {
-                    ptr->on_message( msg ) ;
-                } ) ;
-            }
-        }
-
-    public:
-
-        my_window( void_t ) noexcept 
-        {
-            _lsn = motor::memory::create_ptr( 
-                motor::application::window_message_listener_t(), "[test] : in listener #1" ) ;
-            
-            this->register_in( motor::share( _lsn ) ) ;
-        }
-
-        my_window( this_rref_t rhv ) noexcept : base_t( std::move( rhv ) )
-        {
-            _lsn = motor::move( rhv._lsn ) ;
-        }
-
-        ~my_window( void_t ) noexcept 
-        {
-            motor::memory::release_ptr( _lsn ) ;
-        }
-    };
-    motor_typedef( my_window ) ;
-
-    // ********************************************************************************************
-    class my_app
-    {
-        motor_this_typedefs( my_app ) ;
-
-    private:
-
-        motor::application::window_message_listener_mtr_t _lsn = nullptr ;
-        motor::application::window_mtr_t _wnd = nullptr ;
-
-    public:
-
-        my_app( motor::application::window_mtr_safe_t wnd ) noexcept : _wnd( motor::memory::copy_ptr(wnd) )
-        {
-            _lsn = motor::memory::create_ptr( 
-                motor::application::window_message_listener_t(), "[test] : out listener" ) ;
-
-            _wnd->register_out( motor::share( _lsn ) ) ;
-        }
-
-        my_app( this_rref_t rhv ) noexcept 
-        {
-            _lsn = motor::move( rhv._lsn ) ;
-            _wnd = motor::move( rhv._wnd ) ;
-        }
-
-        ~my_app( void_t ) noexcept
-        {
-            motor::memory::release_ptr( _lsn ) ;
-            motor::memory::release_ptr( _wnd ) ;
-        }
-
-        void_t update_send_to_window( void_t ) noexcept 
-        {
-            // test resize
-            {
-                motor::application::resize_message msg ;
-                msg.x = 0 ;
-                msg.y = 0 ;
-                msg.w = 800 ;
-                msg.w = 600 ;
-
-                _wnd->foreach_in( [&]( motor::application::iwindow_message_listener_mtr_t ptr ) 
-                {
-                    ptr->on_message( msg ) ;
-                } ) ;
-            }
-        }
-
-        void_t update_receive_from_window( void_t ) noexcept 
-        {
-            motor::application::window_message_listener_t::state_vector sv ;
-            if( _lsn->swap_and_reset( sv ) )
-            {
-                if( sv.resize_changed )
-                {
-                    motor::log::global_t::status("my_app received resize message") ;
-                }
-
-                if( sv.close_changed )
-                {
-                    motor::log::global_t::status("my_app received close message") ;
-                }
-
-                if( sv.dpi_msg_changed )
-                {
-                    motor::log::global_t::status("my_app received dpi message") ;
-                }
-
-                if( sv.fulls_msg_changed )
-                {
-                    motor::log::global_t::status("my_app received full screen message") ;
-                }
-
-                if( sv.msize_msg_changed )
-                {
-                    motor::log::global_t::status("my_app received screen size message") ;
-                }
-
-                if( sv.show_changed )
-                {
-                    motor::log::global_t::status("my_app received show message") ;
-                }
-
-                if( sv.vsync_msg_changed )
-                {
-                    motor::log::global_t::status("my_app received vsync message") ;
-                }
-            }
-        }
-
-    };
-    motor_typedef( my_app ) ;
-
+        auto const & msg = state.resize_msg;
+        std::printf( "%s received %zu x %zu\n", receiver, msg.w, msg.h );
+        return state.resize_changed && msg.resize && msg.w == expected.w && msg.h == expected.h;
+    }
 }
 
-using namespace motor::core::types ;
-
-//
-// TEST : test window listener
-//
-int main( int argc, char ** argv )
+int main()
 {
-    this_file::my_window_mtr_t wnd = motor::memory::create_ptr( 
-        this_file::my_window_t(), "[test] : my window" ) ;
+    using namespace motor::application;
+    auto const initial = motor::memory::global::get_sib();
 
-    this_file::my_app_mtr_t app = motor::memory::create_ptr(
-        this_file::my_app_t( motor::share( wnd ) ), "[test] : my_app" ) ;
+    window_mtr_t win = motor::shared( window_t(), "[test] : window" );
+    window_message_listener_mtr_t in =
+        motor::shared( window_message_listener_t(), "[test] : in listener" );
+    window_message_listener_mtr_t out =
+        motor::shared( window_message_listener_t(), "[test] : out listener" );
+    win->register_in( motor::share( in ) );
+    win->register_out( motor::share( out ) );
 
-    
-    bool_t done = false ;
+    resize_message request;
+    request.resize = true;
+    request.w = 800;
+    request.h = 600;
 
-    // window async:
-    // update window: checks for incoming window messages
-    // a platform window would need to translate those messages
-    // to real platform window messages. usually this is done
-    // near the platform application.
-    auto fut_wnd = std::async( std::launch::async, [&]( void_t )
+    // Simulate a platform adjusting the requested client size.
+    resize_message response;
+    response.resize = true;
+    response.w = 1024;
+    response.h = 768;
+
+    auto window_task = std::async( std::launch::async, [&]
     {
-        while( !done )
+        if( !receive_resize( *in, request, "Window" ) ) return false;
+        win->foreach_out( [&]( iwindow_message_listener_mtr_t listener )
         {
-            std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) ) ;
-            //motor::log::global_t::status("update window") ;
+            listener->on_message( response );
+        } );
+        return true;
+    } );
 
-            // other entity -> window
-            wnd->check_for_messages() ;
-            // window -> other entity
-            wnd->emu_messages() ;
-        }
-    } ) ;
-
-    // app async:
-    // update app: a user app that uses the window handle to send
-    // and receive window messages. 
-    // send: app -> window
-    // send: send user messages that could come from any app 
-    //       logic to the platform window
-    // recv: window -> app
-    // recv: receive any platform window messages the app will 
-    //       receive for further processing.
-    auto fut_app = std::async( std::launch::async, [&]( void_t )
+    auto app_task = std::async( std::launch::async, [&]
     {
-        while( !done ) 
-        {
-            std::this_thread::sleep_for( std::chrono::milliseconds( 100 ) ) ;
-            //motor::log::global_t::status("update app") ;
+        win->send_message( request );
+        return receive_resize( *out, response, "App" );
+    } );
 
-            // app -> window
-            app->update_send_to_window() ;
-            // window -> app
-            app->update_receive_from_window() ;
-        }
-    } ) ;
+    bool const window_ok = window_task.get();
+    bool const app_ok = app_task.get();
 
-    // control time loop
-    {
-        using _clock_t = std::chrono::high_resolution_clock ;
+    motor::release( motor::move( in ) );
+    motor::release( motor::move( out ) );
+    motor::release( motor::move( win ) );
 
-        // start time 
-        _clock_t::time_point tps = _clock_t::now() ;
-
-        while( true ) 
-        {
-            auto sec = std::chrono::duration_cast< std::chrono::seconds>(_clock_t::now() - tps).count() ;
-            if( sec > 3 ) break ;
-
-            std::this_thread::sleep_for( std::chrono::milliseconds( 500 ) ) ;
-        }
-
-        done = true ;
-
-        fut_wnd.wait() ;
-        fut_app.wait() ;
-    }
-
-    motor::memory::release_ptr( wnd ) ;
-    motor::memory::release_ptr( app ) ;
-
-    motor::log::global::deinit() ;
-    motor::memory::global::dump_to_std() ;
-
-    return 0 ;
+    motor::memory::global::dump_to_std();
+    return window_ok && app_ok && motor::memory::global::get_sib() == initial ? 0 : 1;
 }

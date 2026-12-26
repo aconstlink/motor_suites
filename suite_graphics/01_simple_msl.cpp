@@ -195,7 +195,7 @@ namespace this_file
                         var->set( "checker_board" ) ;
                     }
 
-                    msl_obj->add_variable_set( motor::memory::create_ptr( std::move( vars ), "a variable set" ) ) ;
+                    msl_obj->add_variable_set( motor::shared( std::move( vars ), "a variable set" ) ) ;
                 }
 
                 // variable sets
@@ -217,7 +217,7 @@ namespace this_file
                         var->set( "checker_board" ) ;
                     }
 
-                    msl_obj->add_variable_set( motor::memory::create_ptr( std::move(vars), "a variable set" ) ) ;
+                    msl_obj->add_variable_set( motor::shared( std::move(vars), "a variable set" ) ) ;
                 }
             }
 
@@ -305,7 +305,7 @@ int main( int argc, char ** argv )
     
     auto const ret = carrier->exec() ;
     
-    motor::memory::release_ptr( carrier ) ;
+    motor::release( motor::move( carrier ) ) ;
 
     motor::concurrent::global::deinit() ;
     motor::log::global::deinit() ;

@@ -33,8 +33,8 @@ namespace this_file
 
         dummy_module( void_t ) noexcept
         {
-            mouse_dev = motor::memory::create_ptr( motor::controls::three_device_t(), "[dummy_module] : mouse" ) ;
-            ascii_dev = motor::memory::create_ptr( motor::controls::ascii_device_t(), "[dummy_module] : ascii" ) ;
+            mouse_dev = motor::shared( motor::controls::three_device_t(), "[dummy_module] : mouse" ) ;
+            ascii_dev = motor::shared( motor::controls::ascii_device_t(), "[dummy_module] : ascii" ) ;
 
             _tp_beg = clock_t::now() ;
         }
@@ -163,8 +163,8 @@ namespace this_file
 
         virtual void_t release( void_t ) noexcept 
         {
-            motor::memory::release_ptr( motor::move( mouse_dev ) ) ;
-            motor::memory::release_ptr( motor::move( ascii_dev ) ) ;
+            motor::release( motor::move( mouse_dev ) ) ;
+            motor::release( motor::move( ascii_dev ) ) ;
         }
     };
 }
@@ -176,7 +176,7 @@ int main( int argc, char ** argv )
         motor::controls::three_device_mtr_t mouse_dev = nullptr ;
         motor::controls::ascii_device_mtr_t ascii_dev = nullptr ;
 
-        sys.add_module( motor::memory::create_ptr( this_file::dummy_module(), "my device module" ) ) ;
+        sys.add_module( motor::shared( this_file::dummy_module(), "my device module" ) ) ;
     }
 
     #if 0

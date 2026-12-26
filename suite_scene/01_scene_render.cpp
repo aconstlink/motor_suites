@@ -198,7 +198,7 @@ namespace this_file
                         var->set( 0.0f ) ;
                     }                    
 
-                    msl_obj->add_variable_set( motor::memory::create_ptr( std::move( vars ), "a variable set" ) ) ;
+                    msl_obj->add_variable_set( motor::shared( std::move( vars ), "a variable set" ) ) ;
                 }
 
                 {
@@ -214,7 +214,7 @@ namespace this_file
                         var->set( 0.0f ) ;
                     }                    
 
-                    msl_obj->add_variable_set( motor::memory::create_ptr( std::move( vars ), "a variable set" ) ) ;
+                    msl_obj->add_variable_set( motor::shared( std::move( vars ), "a variable set" ) ) ;
                 }
             }
             
@@ -412,11 +412,11 @@ namespace this_file
 
         virtual void_t on_shutdown( void_t ) noexcept 
         {
-            motor::memory::release_ptr( motor::move( _selected ) ) ;
-            motor::memory::release_ptr( _root ) ;
-            motor::memory::release_ptr( root_so ) ;
-            motor::memory::release_ptr( msl_obj ) ;
-            motor::memory::release_ptr( _camera ) ;
+            motor::release( motor::move( _selected ) ) ;
+            motor::release( motor::move( _root ) ) ;
+            motor::release( motor::move( root_so ) ) ;
+            motor::release( motor::move( msl_obj ) ) ;
+            motor::release( motor::move( _camera ) ) ;
         }
     };
 }

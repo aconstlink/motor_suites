@@ -205,7 +205,7 @@ namespace this_file
                         var->set( "noise_texture" ) ;
                     }
 
-                    msl_obj->add_variable_set( motor::memory::create_ptr( std::move( vars ), "a variable set" ) ) ;
+                    msl_obj->add_variable_set( motor::shared( std::move( vars ), "a variable set" ) ) ;
                 }
 
                 // variable sets
@@ -227,7 +227,7 @@ namespace this_file
                         var->set( "noise_texture" ) ;
                     }
 
-                    msl_obj->add_variable_set( motor::memory::create_ptr( std::move(vars), "a variable set" ) ) ;
+                    msl_obj->add_variable_set( motor::shared( std::move(vars), "a variable set" ) ) ;
                 }
             }
 

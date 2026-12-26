@@ -52,7 +52,7 @@ int main( int argc, char ** argv )
                         }
                     };
 
-                tp.schedule(motor::memory::create_ptr(motor::concurrent::task_t(task_funk)));
+                tp.schedule(motor::shared(motor::concurrent::task_t(task_funk)));
             }
 
             tp.shutdown();
@@ -118,7 +118,7 @@ int main( int argc, char ** argv )
             size_t const num_in_betweens = 10000;
             motor::concurrent::semaphore_t sem_counter(num_in_betweens);
 
-            motor::concurrent::sync_object_mtr_t so = motor::memory::create_ptr(motor::concurrent::sync_object_t());
+            motor::concurrent::sync_object_mtr_t so = motor::shared(motor::concurrent::sync_object_t());
 
             motor::concurrent::task_mtr_t root = motor::shared(motor::concurrent::task_t(
                 [&, root](motor::concurrent::task_t::task_funk_param_in_t)
@@ -156,7 +156,7 @@ int main( int argc, char ** argv )
 
             assert(sem_counter == 0);
 
-            motor::memory::release_ptr(so);
+            motor::release( motor::move( so ) );
 
             tp.shutdown();
         }

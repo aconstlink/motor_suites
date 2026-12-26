@@ -22,16 +22,16 @@ int main( int argc, char ** argv )
     if( auto * iir = dynamic_cast<motor::format::image_item_mtr_t>( fitem.get() ); iir != nullptr )
     {
         motor::log::global_t::status( "loaded image" ) ;
-        motor::memory::release_ptr( iir->img ) ;
-        motor::memory::release_ptr( iir ) ;
+        motor::release( motor::move( iir->img ) ) ;
+        motor::release( motor::move( iir ) ) ;
     }
     else
     {
-        motor::memory::release_ptr( iir ) ;
+        motor::release( motor::move( iir ) ) ;
     }
 
-    motor::memory::release_ptr( mod_reg ) ;     
-    motor::memory::release_ptr( db ) ;
+    motor::release( motor::move( mod_reg ) ) ;
+    motor::release( motor::move( db ) ) ;
 
     motor::io::global_t::deinit() ;
     motor::log::global_t::deinit() ;

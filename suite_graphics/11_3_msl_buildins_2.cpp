@@ -43,7 +43,7 @@ namespace this_file
         //***********************************************************************************
         virtual void_t on_init( void_t ) noexcept
         {
-            mon = motor::memory::create_ptr( motor::io::monitor_t() ) ;
+            mon = motor::shared( motor::io::monitor_t() ) ;
             db = motor::io::database( motor::io::path_t( DATAPATH ), "./working", "data" ) ; ;
 
             {
@@ -205,7 +205,7 @@ namespace this_file
                             var->set( "checker_board" ) ;
                         }
 
-                        mslo.add_variable_set( motor::memory::create_ptr( std::move( vars ), "a variable set from app" ) ) ;
+                        mslo.add_variable_set( motor::shared( std::move( vars ), "a variable set from app" ) ) ;
                     }
 
                     msl_obj = motor::shared( std::move( mslo ) ) ;

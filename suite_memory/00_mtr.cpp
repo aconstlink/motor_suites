@@ -24,7 +24,7 @@ namespace this_file
     void_t funk( test_class_mtr_safe_t x ) noexcept
     {
         // x was copied
-        motor::memory::release_ptr( x ) ;
+        motor::release( motor::move( x ) ) ;
     }
 }
 
@@ -36,7 +36,7 @@ int main( int argc, char ** argv )
         auto o = motor::memory::global_t::create<this_file::test_class>() ;
 
         //motor::memory::global_t::release( o ) ;
-        motor::memory::release_ptr( o ) ;
+        motor::release( motor::move( o ) ) ;
     }
 
     {
@@ -45,7 +45,7 @@ int main( int argc, char ** argv )
         //motor::memory::global_t::release( o ) ;
         this_file::test_class_mtr_t o2 = motor::move( o ) ;
 
-        motor::memory::release_ptr( o2 ) ;
+        motor::release( motor::move( o2 ) ) ;
     }
 
     {
@@ -56,7 +56,7 @@ int main( int argc, char ** argv )
         // funk is supposed to take over this scopes ownership
         this_file::funk( motor::unique( o ) ) ;
         // should be nullptr 
-        motor::memory::release_ptr( o ) ;
+        motor::release( motor::move( o ) ) ;
     }
 
     motor::log::global_t::deinit() ;

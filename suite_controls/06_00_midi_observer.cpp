@@ -36,7 +36,7 @@ int main( int argc, char ** argv )
 
     motor::application::carrier_mtr_t carrier = motor::platform::global_t::create_carrier() ;
 
-    this_file::my_observer * obs = motor::memory::create_ptr<this_file::my_observer>() ;
+    this_file::my_observer * obs = motor::shared( this_file::my_observer() ) ;
     carrier->device_system()->install( obs ) ;
 
     size_t i=0;
@@ -62,8 +62,8 @@ int main( int argc, char ** argv )
 
     }
 
-    motor::memory::release_ptr( obs ) ;
-    motor::memory::release_ptr( carrier ) ;
+    motor::release( motor::move( obs ) ) ;
+    motor::release( motor::move( carrier ) ) ;
     motor::log::global::deinit() ;
     motor::memory::global_t::dump_to_std() ;
 

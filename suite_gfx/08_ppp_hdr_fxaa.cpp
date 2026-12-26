@@ -411,7 +411,7 @@ int main( void )
     motor::application::carrier_mtr_t carrier =
         motor::platform::global_t::create_carrier( motor::shared( this_file::my_app() ) );
     auto const ret = carrier->exec();
-    motor::memory::release_ptr( carrier );
+    motor::release( motor::move( carrier ) );
     motor::io::global::deinit();
     motor::concurrent::global::deinit();
     motor::log::global::deinit();
