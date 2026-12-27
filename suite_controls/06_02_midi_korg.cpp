@@ -1,155 +1,163 @@
-
-
 #include <motor/platform/global.h>
-
-#include <motor/math/vector/vector3.hpp>
-#include <motor/math/vector/vector4.hpp>
-#include <motor/math/matrix/matrix4.hpp>
-
 #include <motor/controls/system.h>
 #include <motor/controls/midi/layouts/korg_layouts.hpp>
-
 #include <motor/log/global.h>
+#include <motor/memory/global.h>
 
-using namespace motor::core::types ;
+#include <chrono>
+#include <thread>
 
-//**********************************************************
-bool_t test_nanokontrol2( motor::controls::midi_device_mtr_t dev ) 
+using namespace motor::core::types;
+
+namespace
 {
-    if( dev->name() != "nanoKONTROL2" ) return false ;
+using midi_device = motor::controls::midi_device_borrow_t::mtr_t;
+using button_state = motor::controls::components::button_state;
 
-    motor::controls::midi::layouts::korg_nanokontrol2 midi( dev ) ;
+void_t test_nanokontrol2( midi_device const device )
+{
+    using layout = motor::controls::midi::layouts::korg_nanokontrol2_t;
+    using button = layout::button;
+    using slider = layout::slider;
+    using knob = layout::knob;
+    using led = layout::led;
 
-    using button = motor::controls::midi::layouts::korg_nanokontrol2::button ;
-    using slider = motor::controls::midi::layouts::korg_nanokontrol2::slider ;
-    using knob = motor::controls::midi::layouts::korg_nanokontrol2::knob ;
-    using led = motor::controls::midi::layouts::korg_nanokontrol2::led ;
+    layout midi( device );
+    auto const & name = device->name();
 
-    for( size_t i = size_t(button::button_1); i<size_t(button::num_buttons); ++i )
+    bool_t any_down = false;
+    bool_t buttons_changed = false;
+
+    for( size_t i = size_t( button::button_1 ); i < size_t( button::num_buttons ); ++i )
     {
-        button const b = (button)i ;
-        if( midi.get_state( b ) != motor::controls::components::button_state::none )
+        auto const state = midi.get_state( static_cast< button >( i ) );
+
+        if( state == button_state::pressed || state == button_state::pressing )
         {
-            motor::log::global_t::status( dev->name() + " : Button ["+motor::to_string(i)+"] : " + 
-                motor::controls::components::to_string(midi.get_state(b) ) ) ;
+            any_down = true;
+        }
 
-            // set led state
-            // if any button is pressed, all leds should be on
-            {
-                bool_t const on_off = midi.get_state( b ) == 
-                    motor::controls::components::button_state::pressing ;
-
-                for( size_t j = size_t(led::led_1); j<size_t(led::num_leds); ++j )
-                {
-                    midi.set( led( j ) , on_off ) ;
-                }
-            }
+        if( state == button_state::pressed || state == button_state::released )
+        {
+            buttons_changed = true;
+            motor::log::global_t::status( name + " button [" + motor::to_string( i ) + "] " +
+                                          motor::controls::components::to_string( state ) );
         }
     }
 
-    for( size_t i = size_t(slider::slider_1); i<size_t(slider::num_sliders); ++i )
+    // Releasing one button must leave the LEDs on while another button is held.
+    if( buttons_changed )
     {
-        slider const b = (slider)i ;
-        if( midi.has_changed( b ) )
+        for( size_t i = size_t( led::led_1 ); i < size_t( led::num_leds ); ++i )
         {
-            motor::log::global_t::status( dev->name() + " : Slider ["+motor::to_string(i)+"] : " + 
-                motor::to_string( midi.get_value(b) ) ) ;
+            midi.set( static_cast< led >( i ), any_down );
         }
     }
 
-    for( size_t i = size_t(knob::knob_1); i<size_t(knob::num_knobs); ++i )
+    for( size_t i = size_t( slider::slider_1 ); i < size_t( slider::num_sliders ); ++i )
     {
-        knob const b = (knob)i ;
-        if( midi.has_changed( b ) )
+        auto const control = static_cast< slider >( i );
+
+        if( midi.has_changed( control ) )
         {
-            motor::log::global_t::status( dev->name() + " : Knob["+motor::to_string(i)+"] : " + 
-                motor::to_string( midi.get_value(b) ) ) ;
+            motor::log::global_t::status( name + " slider [" + motor::to_string( i ) + "] " +
+                                          motor::to_string( midi.get_value( control ) ) );
         }
     }
 
+    for( size_t i = size_t( knob::knob_1 ); i < size_t( knob::num_knobs ); ++i )
     {
-        auto [changed,plugged] =  midi.plug_state() ;
-        if( changed ) 
+        auto const control = static_cast< knob >( i );
+
+        if( midi.has_changed( control ) )
         {
-            motor::log::global_t::status( dev->name() + " : Plug is : " + (plugged ? "in" : "out") ) ;
+            motor::log::global_t::status( name + " knob [" + motor::to_string( i ) + "] " +
+                                          motor::to_string( midi.get_value( control ) ) );
         }
     }
-
-    return true ;
 }
 
-//**********************************************************
-bool_t test_nanopad2( motor::controls::midi_device_mtr_t dev ) 
+void_t test_nanopad2( midi_device const device )
 {
-    if( dev->name() != "nanoPAD2" ) return false ;
+    using layout = motor::controls::midi::layouts::korg_nanopad2_t;
+    using button = layout::button;
+    using pad = layout::pad;
 
-    motor::controls::midi::layouts::korg_nanopad2 midi( dev ) ;
+    layout const midi( device );
+    auto const & name = device->name();
 
-    using button = motor::controls::midi::layouts::korg_nanopad2::button ;
-    using pad = motor::controls::midi::layouts::korg_nanopad2::pad ;
-
-    for( size_t i = size_t(button::button_1); i<size_t(button::num_buttons); ++i )
+    for( size_t i = size_t( button::button_1 ); i < size_t( button::num_buttons ); ++i )
     {
-        button const b = (button)i ;
-        if( midi.get_state( b ) != motor::controls::components::button_state::none )
+        auto const state = midi.get_state( static_cast< button >( i ) );
+
+        if( state == button_state::pressed || state == button_state::released )
         {
-            motor::log::global_t::status( dev->name() + " : Button ["+motor::to_string(i)+"] : " + 
-                motor::controls::components::to_string(midi.get_state(b) ) ) ;
+            motor::log::global_t::status( name + " button [" + motor::to_string( i ) + "] " +
+                                          motor::controls::components::to_string( state ) );
         }
     }
 
-    // test pad
+    if( midi.get_state( pad::pad_1 ) != motor::controls::components::touch_state::none )
     {
-        if( midi.get_state( pad::pad_1 ) != motor::controls::components::touch_state::none )
-        {
-            auto const v = midi.get_value( pad::pad_1 ) ;
+        auto const position = midi.get_value( pad::pad_1 );
 
-            motor::log::global_t::status( dev->name() + " Pad : [x,y] : ["
-                + motor::to_string(v.x()) + " , " + motor::to_string( v.y() ) + "]" ) ;
-        }
+        motor::log::global_t::status( name + " pad [" + motor::to_string( position.x() ) + ", " +
+                                      motor::to_string( position.y() ) + "]" );
     }
-
-    {
-        auto [changed,plugged] =  midi.plug_state() ;
-        if( changed ) 
-        {
-            motor::log::global_t::status( dev->name() + " : Plug is : " + (plugged ? "in" : "out") ) ;
-        }
-    }
-    return true ;
 }
 
-int main( int argc, char ** argv )
+void_t process_device( motor::controls::device_borrow_t::mtr_t const device )
 {
-    motor::controls::midi_device_ptr_t dev = nullptr ;
-
-    motor::application::carrier_mtr_t carrier = motor::platform::global_t::create_carrier() ;
-
-    size_t i=0;
-    while( i++ < 5000 )
+    auto * const midi = dynamic_cast< midi_device >( device );
+    if( midi == nullptr )
     {
-        std::this_thread::sleep_for( std::chrono::milliseconds(20) ) ;
-
-        carrier->device_system()->search( [&] ( motor::controls::device_mtr_t dev_in )
-        {
-            if( auto * ptr1 = dynamic_cast<motor::controls::midi_device_ptr_t>(dev_in); ptr1 != nullptr )
-            {
-                dev = ptr1 ;
-            }
-        } ) ;
-
-        carrier->device_system()->update() ;
-
-        if( dev != nullptr ) 
-        {
-            test_nanopad2( dev ) ;
-            test_nanokontrol2( dev ) ;
-        }
+        return;
     }
 
-    motor::release( motor::move( carrier ) ) ;
-    motor::log::global::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
+    auto const & name = midi->name();
+    if( name != "nanoKONTROL2" && name != "nanoPAD2" )
+    {
+        return;
+    }
 
-    return 0 ;
+    auto const [ changed, plugged ] = midi->plug_state();
+    if( changed )
+    {
+        motor::log::global_t::status( name + ( plugged ? " connected" : " disconnected" ) );
+    }
+
+    if( name == "nanoKONTROL2" )
+    {
+        test_nanokontrol2( midi );
+    }
+    else
+    {
+        test_nanopad2( midi );
+    }
+}
+} // namespace
+
+int_t main( void_t )
+{
+    using namespace std::chrono;
+
+    motor::application::carrier_mtr_t carrier = motor::platform::global_t::create_carrier();
+    auto * const devices = carrier->device_system();
+
+    auto const deadline = steady_clock::now() + seconds( 100 );
+
+    while( steady_clock::now() < deadline )
+    {
+        devices->update();
+        devices->search( process_device );
+
+        std::this_thread::sleep_for( milliseconds( 20 ) );
+    }
+
+    motor::release( motor::move( carrier ) );
+
+    motor::log::global_t::deinit();
+    motor::memory::global_t::dump_to_std();
+
+    return 0;
 }

@@ -1,141 +1,129 @@
-
-
 #include <motor/platform/global.h>
-
-#include <motor/math/vector/vector3.hpp>
-#include <motor/math/vector/vector4.hpp>
-#include <motor/math/matrix/matrix4.hpp>
-
 #include <motor/controls/system.h>
 #include <motor/controls/midi/layouts/akai_layouts.hpp>
-
 #include <motor/log/global.h>
+#include <motor/memory/global.h>
 
-using namespace motor::core::types ;
+#include <chrono>
+#include <thread>
 
-//**********************************************************
-bool_t test_midi_mix( motor::controls::midi_device_mtr_t dev ) 
+using namespace motor::core::types;
+
+namespace
 {
-    if( dev->name() != "MIDI Mix" ) return false ;
+using midi_device = motor::controls::midi_device_borrow_t::mtr_t;
+using button_state = motor::controls::components::button_state;
 
-    motor::controls::midi::layouts::akai_midi_mix_t midi( dev ) ;
+template < typename Layout >
+void_t log_buttons_and_knobs( Layout const & midi, motor::string_cref_t name )
+{
+    using button = typename Layout::button;
+    using knob = typename Layout::knob;
 
-    using button = motor::controls::midi::layouts::akai_midi_mix_t::button ;
-    using slider = motor::controls::midi::layouts::akai_midi_mix_t::slider ;
-    using knob = motor::controls::midi::layouts::akai_midi_mix_t::knob ;
-
-    for( size_t i = size_t(button::button_1); i<size_t(button::num_buttons); ++i )
+    for( size_t i = size_t( button::button_1 ); i < size_t( button::num_buttons ); ++i )
     {
-        button const b = (button)i ;
-        if( midi.get_state( b ) != motor::controls::components::button_state::none )
+        auto const state = midi.get_state( static_cast< button >( i ) );
+
+        if( state == button_state::pressed || state == button_state::released )
         {
-            motor::log::global_t::status( "Akai Midi Mix : Button ["+motor::to_string(i)+"] : " + 
-                motor::controls::components::to_string(midi.get_state(b) ) ) ;
+            motor::log::global_t::status( name + " button [" + motor::to_string( i ) + "] " +
+                                          motor::controls::components::to_string( state ) );
         }
     }
 
-    for( size_t i = size_t(slider::slider_1); i<size_t(slider::num_sliders); ++i )
+    for( size_t i = size_t( knob::knob_1 ); i < size_t( knob::num_knobs ); ++i )
     {
-        slider const b = (slider)i ;
-        if( midi.has_changed( b ) )
+        auto const control = static_cast< knob >( i );
+
+        if( midi.has_changed( control ) )
         {
-            motor::log::global_t::status( "Akai Midi Mix : Slider ["+motor::to_string(i)+"] : " + 
-                motor::to_string( midi.get_value(b) ) ) ;
+            motor::log::global_t::status( name + " knob [" + motor::to_string( i ) + "] " +
+                                          motor::to_string( midi.get_value( control ) ) );
         }
     }
-
-    for( size_t i = size_t(knob::knob_1); i<size_t(knob::num_knobs); ++i )
-    {
-        knob const b = (knob)i ;
-        if( midi.has_changed( b ) )
-        {
-            motor::log::global_t::status( "Akai Midi Mix : Knob["+motor::to_string(i)+"] : " + 
-                motor::to_string( midi.get_value(b) ) ) ;
-        }
-    }
-
-    {
-        auto [changed,plugged] =  midi.plug_state() ;
-        if( changed ) 
-        {
-            motor::log::global_t::status( dev->name() + " : Plug is : " + (plugged ? "in" : "out") ) ;
-        }
-    }
-
-    return true ;
 }
 
-//**********************************************************
-bool_t test_api_key25( motor::controls::midi_device_mtr_t dev ) 
+void_t test_midi_mix( midi_device const device )
 {
-    if( dev->name() != "APC Key 25" ) return false ;
+    using layout = motor::controls::midi::layouts::akai_midi_mix_t;
+    using slider = layout::slider;
 
-    motor::controls::midi::layouts::akai_apc_key25_t midi( dev ) ;
+    layout const midi( device );
+    auto const & name = device->name();
 
-    using button = motor::controls::midi::layouts::akai_apc_key25_t::button ;
-    using knob = motor::controls::midi::layouts::akai_apc_key25_t::knob ;
+    log_buttons_and_knobs( midi, name );
 
-    for( size_t i = size_t(button::button_1); i<size_t(button::num_buttons); ++i )
+    for( size_t i = size_t( slider::slider_1 ); i < size_t( slider::num_sliders ); ++i )
     {
-        button const b = (button)i ;
-        if( midi.get_state( b ) != motor::controls::components::button_state::none )
+        auto const control = static_cast< slider >( i );
+
+        if( midi.has_changed( control ) )
         {
-            motor::log::global_t::status( dev->name() + " : Button ["+motor::to_string(i)+"] : " + 
-                motor::controls::components::to_string(midi.get_state(b) ) ) ;
+            motor::log::global_t::status( name + " slider [" + motor::to_string( i ) + "] " +
+                                          motor::to_string( midi.get_value( control ) ) );
         }
     }
-
-    for( size_t i = size_t(knob::knob_1); i<size_t(knob::num_knobs); ++i )
-    {
-        knob const b = (knob)i ;
-        if( midi.has_changed( b ) )
-        {
-            motor::log::global_t::status( dev->name() + " : Knob["+motor::to_string(i)+"] : " + 
-                motor::to_string( midi.get_value(b) ) ) ;
-        }
-    }
-
-    {
-        auto [changed,plugged] =  midi.plug_state() ;
-        if( changed ) 
-        {
-            motor::log::global_t::status( dev->name() + " : Plug is : " + (plugged ? "in" : "out") ) ;
-        }
-    }
-    return true ;
 }
 
-int main( int argc, char ** argv )
+void_t test_apc_key25( midi_device const device )
 {
-    motor::controls::midi_device_ptr_t dev = nullptr ;
+    motor::controls::midi::layouts::akai_apc_key25_t const midi( device );
 
-    motor::application::carrier_mtr_t carrier = motor::platform::global_t::create_carrier() ;
+    log_buttons_and_knobs( midi, device->name() );
+}
 
-    size_t i=0;
-    while( i++ < 5000 )
+void_t process_device( motor::controls::device_borrow_t::mtr_t const device )
+{
+    auto * const midi = dynamic_cast< midi_device >( device );
+    if( midi == nullptr )
     {
-        std::this_thread::sleep_for( std::chrono::milliseconds(20) ) ;
-
-        carrier->device_system()->search( [&] ( motor::controls::device_mtr_t dev_in )
-        {
-            if( auto * ptr1 = dynamic_cast<motor::controls::midi_device_ptr_t>(dev_in); ptr1 != nullptr )
-            {
-                dev = ptr1 ;
-            }
-        } ) ;
-
-        carrier->device_system()->update() ;
-
-        if( dev != nullptr ) 
-        {
-            test_midi_mix( dev ) ;
-            test_api_key25( dev ) ;
-        }
+        return;
     }
 
-    motor::release( motor::move( carrier ) ) ;
-    motor::log::global::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
+    auto const & name = midi->name();
+    if( name != "MIDI Mix" && name != "APC Key 25" )
+    {
+        return;
+    }
 
-    return 0 ;
+    auto const [ changed, plugged ] = midi->plug_state();
+    if( changed )
+    {
+        motor::log::global_t::status( name + ( plugged ? " connected" : " disconnected" ) );
+    }
+
+    if( name == "MIDI Mix" )
+    {
+        test_midi_mix( midi );
+    }
+    else
+    {
+        test_apc_key25( midi );
+    }
+}
+} // namespace
+
+int_t main( void_t )
+{
+    using namespace std::chrono;
+
+    motor::application::carrier_mtr_t carrier = motor::platform::global_t::create_carrier();
+    auto * const devices = carrier->device_system();
+
+    auto const deadline = steady_clock::now() + seconds( 100 );
+
+    while( steady_clock::now() < deadline )
+    {
+        devices->update();
+        devices->search( process_device );
+
+        std::this_thread::sleep_for( milliseconds( 20 ) );
+    }
+
+    motor::release( motor::move( carrier ) );
+
+    motor::log::global_t::deinit();
+    motor::memory::global_t::dump_to_std();
+
+    return 0;
 }

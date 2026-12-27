@@ -1,309 +1,186 @@
-
 #include <motor/controls/system.h>
-#include <motor/controls/imodule.h>
-#include <motor/controls/types/three_mouse.hpp>
 #include <motor/controls/types/ascii_keyboard.hpp>
+#include <motor/controls/types/three_mouse.hpp>
+#include <motor/memory/global.h>
 
-#include <motor/math/vector/vector2.hpp>
-#include <motor/math/interpolation/interpolate.hpp>
+#include <cstdio>
 
-#include <chrono>
+using namespace motor::core::types;
 
-using namespace motor::core::types ;
-
-namespace this_file
+namespace
 {
-    // emulates some ascii and mouse events.
-    // pure test scenario and shows how to use the device system
-    // module for user implemented modules.
-    class dummy_module : public motor::controls::imodule
+using mouse_t = motor::controls::types::three_mouse_t;
+using keyboard_t = motor::controls::types::ascii_keyboard_t;
+using button_state = motor::controls::components::button_state;
+using key_state = motor::controls::components::key_state;
+
+class dummy_module final : public motor::controls::imodule
+{
+    motor::controls::three_device_mtr_safe_t _mouse =
+        motor::shared( motor::controls::three_device_t() );
+    motor::controls::ascii_device_mtr_safe_t _keyboard =
+        motor::shared( motor::controls::ascii_device_t() );
+
+  public:
+
+    dummy_module() = default;
+    dummy_module( dummy_module const & ) = delete;
+    dummy_module( dummy_module && ) noexcept = default;
+
+    ~dummy_module() noexcept override
     {
-        motor_this_typedefs( dummy_module ) ;
+        release();
+    }
 
-    private:
+    void_t search( search_funk_t const visit ) noexcept override
+    {
+        // The module owns both devices. A visitor may retain its own reference.
+        visit( _mouse.mtr() );
+        visit( _keyboard.mtr() );
+    }
 
-        motor::controls::three_device_mtr_t mouse_dev = nullptr ;
-        motor::controls::ascii_device_mtr_t ascii_dev = nullptr ;       
+    void_t update( void_t ) noexcept override
+    {
+        _mouse->update_all();
+        _keyboard->update_all();
+    }
 
-        using clock_t = std::chrono::high_resolution_clock ;
-        clock_t::time_point _tp ;
-        clock_t::time_point _tp_beg ;
+    void_t release( void_t ) noexcept override
+    {
+        motor::release( motor::move( _mouse ) );
+        motor::release( motor::move( _keyboard ) );
+    }
+};
 
-    public:
+bool_t check_inputs( motor::controls::system_t & system, mouse_t & mouse, keyboard_t & keyboard )
+{
+    constexpr auto right = mouse_t::button::right;
+    constexpr auto space = keyboard_t::ascii_key::space;
 
-        dummy_module( void_t ) noexcept
+    auto * const button = mouse.get_component( right );
+    auto * const scroll = mouse.get_scroll_component();
+
+    if( !button || !scroll )
+    {
+        std::fprintf( stderr, "Missing mouse component.\n" );
+        return false;
+    }
+
+    auto const matches = [ & ]( button_state const expected_button, key_state const expected_key )
+    {
+        if( button->state() != expected_button || keyboard.get_state( space ) != expected_key )
         {
-            mouse_dev = motor::shared( motor::controls::three_device_t(), "[dummy_module] : mouse" ) ;
-            ascii_dev = motor::shared( motor::controls::ascii_device_t(), "[dummy_module] : ascii" ) ;
-
-            _tp_beg = clock_t::now() ;
-        }
-        
-        dummy_module( this_cref_t rhv ) = delete ;
-        dummy_module( this_rref_t rhv ) noexcept
-        {
-            mouse_dev = motor::move( rhv.mouse_dev ) ;
-            ascii_dev = motor::move( rhv.ascii_dev ) ;
-            _tp = std::move( rhv._tp ) ;
-            _tp_beg = std::move( rhv._tp_beg ) ;
-        }
-
-        ~dummy_module() noexcept
-        {
-            this_t::release() ;
-        }
-
-    protected:
-
-        // call funk for each supported/created device
-        virtual void_t search( motor::controls::imodule::search_funk_t funk ) noexcept 
-        {
-            funk( motor::share(mouse_dev) ) ;
-            funk( motor::share(ascii_dev) ) ;
-        }
-
-        virtual void_t update( void_t ) noexcept 
-        {
-            // update all devices at the beginning 
-            // of the update loop so the user will 
-            // receive the actual event. Otherwise
-            // the event might be consumed by some
-            // device/component logic.
-            {
-                mouse_dev->update_all() ;
-                ascii_dev->update_all() ;
-            }
-
-            auto tp = clock_t::now() ;
-            auto dur = tp - _tp ;
-            
-            if( dur < std::chrono::milliseconds(20) ) return ;
-
-            // since beginning
-            auto dur2 = tp - _tp_beg ;
-            
-            using vec_t = motor::math::vec2f_t ;
-            
-            // 0 - 2 seconds do...
-            if( dur2 > std::chrono::seconds( 0 ) && dur2 < std::chrono::seconds( 2 ) )
-            {
-                motor::controls::types::three_mouse_t tm( mouse_dev ) ;
-
-                {
-                    if( auto * comp = tm.get_component( motor::controls::types::three_mouse_t::button::right ) ; comp != nullptr )
-                    {
-                        *comp = motor::controls::components::button_state::pressed ;
-                    }
-                }
-            }
-
-            // disable mouse state
-            if( dur2 > std::chrono::seconds( 2 ) )
-            {
-                motor::controls::types::three_mouse_t tm( mouse_dev ) ;
-                if( auto * comp = tm.get_component( motor::controls::types::three_mouse_t::button::right ) ; comp != nullptr )
-                {
-                    if( comp->state() == motor::controls::components::button_state::pressed ||
-                        comp->state() == motor::controls::components::button_state::pressing )
-                    {
-                        *comp = motor::controls::components::button_state::released ;
-                    }
-                }
-            }
-
-            // 2 - 4 seconds do...
-            if( dur2 > std::chrono::seconds( 2 ) && dur2 < std::chrono::seconds( 4 ) ) 
-            {
-                motor::controls::types::three_mouse_t tm( mouse_dev ) ;
-
-                // change global coord
-                {
-                    float_t const t = float_t( double_t( std::chrono::duration_cast<std::chrono::milliseconds>
-                        (dur2).count() ) / 1000.0 ) ;
-
-                    auto coord = motor::math::interpolation<vec_t>::linear( vec_t(-5.0f, -5.0f), 
-                        vec_t(5.0f, 5.0f), (t-2.0f) * 0.5f ) ;
-
-                    *tm.get_global_component() = coord ;
-                }
-
-                // change local coord
-                {
-                    float_t const t = float_t( double_t( std::chrono::duration_cast<std::chrono::milliseconds>
-                        (dur2).count() ) / 1000.0 ) ;
-
-                    auto coord = motor::math::interpolation<vec_t>::linear( vec_t(-1.0f, -1.0f), 
-                        vec_t(1.0f, 1.0f), (t-2.0f) * 0.5f ) ;
-
-                    *tm.get_local_component() = coord ;
-                }
-            }
-
-            // > 4 seconds do...
-            // send mouse exit button press combo
-            if( dur2 > std::chrono::seconds( 4 ) )
-            {
-                motor::controls::types::three_mouse_t tm( mouse_dev ) ;
-
-                {
-                    if( auto * comp = tm.get_component( motor::controls::types::three_mouse_t::button::left ) ; comp != nullptr )
-                    {
-                        *comp = motor::controls::components::button_state::pressed ;
-                    }
-
-                    if( auto * comp = tm.get_component( motor::controls::types::three_mouse_t::button::right ) ; comp != nullptr )
-                    {
-                        *comp = motor::controls::components::button_state::pressed ;
-                    }
-                }
-            }
-
-            _tp = tp ;
+            std::fprintf( stderr, "Expected right button %s and space key %s.\n",
+                motor::controls::components::to_string( expected_button ).c_str(),
+                motor::controls::components::to_string( expected_key ).c_str() );
+            return false;
         }
 
-        virtual void_t release( void_t ) noexcept 
-        {
-            motor::release( motor::move( mouse_dev ) ) ;
-            motor::release( motor::move( ascii_dev ) ) ;
-        }
+        return true;
     };
+
+    if( !matches( button_state::none, key_state::none ) )
+    {
+        return false;
+    }
+
+    // Inject a single press and a scroll event in the same frame.
+    *button = button_state::pressed;
+    keyboard.set_state( space, key_state::pressed );
+    *scroll = 1.0f;
+
+    float_t delta = 0.0f;
+
+    if( !mouse.get_scroll( delta ) || delta != 1.0f )
+    {
+        std::fprintf( stderr, "Expected one scroll step.\n" );
+        return false;
+    }
+
+    if( !matches( button_state::pressed, key_state::pressed ) )
+    {
+        return false;
+    }
+
+    // Held inputs persist, but scroll is relative to the current frame.
+    system.update();
+
+    if( mouse.get_scroll( delta ) || delta != 0.0f )
+    {
+        std::fprintf( stderr, "Scroll did not reset after update.\n" );
+        return false;
+    }
+
+    if( !matches( button_state::pressing, key_state::pressing ) )
+    {
+        return false;
+    }
+
+    *button = button_state::released;
+    keyboard.set_state( space, key_state::released );
+
+    if( !matches( button_state::released, key_state::released ) )
+    {
+        return false;
+    }
+
+    system.update();
+
+    return matches( button_state::none, key_state::none );
 }
 
-int main( int argc, char ** argv )
+bool_t test_devices( void_t )
 {
+    motor::controls::system_t system;
+    system.add_module( motor::shared( dummy_module() ) );
+
+    motor::controls::three_device_mtr_t mouse = nullptr;
+    motor::controls::ascii_device_mtr_t keyboard = nullptr;
+
+    system.search( [ & ]( motor::controls::device_borrow_t::mtr_t const device )
     {
-        motor::controls::system_t sys ;
-        motor::controls::three_device_mtr_t mouse_dev = nullptr ;
-        motor::controls::ascii_device_mtr_t ascii_dev = nullptr ;
-
-        sys.add_module( motor::shared( this_file::dummy_module(), "my device module" ) ) ;
-    }
-
-    #if 0
-    {
-        // looking for device. It is managed, so pointer must be copied.
-        motor::controls::global_t::system()->search( [&] ( motor::controls::idevice_mtr_t dev_in )
+        if( auto * const mouse_ptr = dynamic_cast< motor::controls::three_device_mtr_t >( device ) )
         {
-            if( auto * ptr1 = dynamic_cast<motor::controls::three_device_mtr_t>(dev_in); ptr1 != nullptr )
-            {
-                mouse_dev = ptr1 ;
-            }
-            else if( auto * ptr2 = dynamic_cast<motor::controls::ascii_device_mtr_t>(dev_in); ptr2 != nullptr )
-            {
-                ascii_dev = ptr2 ;
-            }
-        } ) ;
-
-        if( mouse_dev == nullptr )
-        {
-            motor::log::global_t::status( "no three mouse found" ) ;
+            mouse = motor::share( mouse_ptr );
         }
-
-        if( ascii_dev == nullptr )
+        else if( auto * const keyboard_ptr =
+                     dynamic_cast< motor::controls::ascii_device_mtr_t >( device ) )
         {
-            motor::log::global_t::status( "no ascii keyboard found" ) ;
+            keyboard = motor::share( keyboard_ptr );
         }
-    }
+    } );
 
-    // mouse
+    bool_t ok = false;
+
+    if( mouse && keyboard )
     {
-        bool_t exit = false ;
+        mouse_t mouse_layout( mouse );
+        keyboard_t keyboard_layout( keyboard );
 
-        // test buttons
-        if( mouse_dev != nullptr )
-        {
-            motor::controls::types::three_mouse_t mouse( mouse_dev ) ;
-
-            auto button_funk = [&] ( motor::controls::types::three_mouse_t::button const button )
-            {
-                if( mouse.is_pressed( button ) )
-                {
-                    motor::log::global_t::status( "button pressed: " + motor::controls::types::three_mouse_t::to_string( button ) ) ;
-                    return true ;
-                }
-                else if( mouse.is_pressing( button ) )
-                {
-                    motor::log::global_t::status( "button pressing: " + motor::controls::types::three_mouse_t::to_string( button ) ) ;
-                    return true ;
-                }
-                else if( mouse.is_released( button ) )
-                {
-                    motor::log::global_t::status( "button released: " + motor::controls::types::three_mouse_t::to_string( button ) ) ;
-                }
-                return false ;
-            } ;
-
-            while( !exit )
-            {
-                motor::controls::global_t::system()->update() ;
-
-                auto const l = button_funk( motor::controls::types::three_mouse_t::button::left ) ;
-                auto const r = button_funk( motor::controls::types::three_mouse_t::button::right ) ;
-                button_funk( motor::controls::types::three_mouse_t::button::middle ) ;
-
-                // exit if left AND right are pressed
-                exit = l && r ;
-
-                // test coords
-                {
-                    static bool_t show_coords = false ;
-                    if( mouse.is_released( motor::controls::types::three_mouse_t::button::right ) )
-                    {
-                        show_coords = !show_coords ;
-                    }
-                    if( show_coords )
-                    {
-                        auto const locals = mouse.get_local() ;
-                        auto const globals = mouse.get_global() ;
-
-                        motor::log::global_t::status(
-                            "local : [" + motor::from_std( std::to_string( locals.x() ) )+ ", " +
-                            motor::from_std( std::to_string( locals.y() ) ) + "]"
-                        ) ;
-
-                        motor::log::global_t::status(
-                            "global : [" + motor::from_std( std::to_string( globals.x() ) ) + ", " +
-                            motor::from_std( std::to_string( globals.y() ) ) + "]"
-                        ) ;
-                    }
-                }
-
-                // test scroll
-                {
-                    float_t s ;
-                    if( mouse.get_scroll( s ) )
-                    {
-                        motor::log::global_t::status( "scroll : " + motor::from_std( std::to_string( s ) ) ) ;
-                    }
-                }
-            }
-        }
-
-        
+        ok = check_inputs( system, mouse_layout, keyboard_layout );
     }
-
-    // keyboard
+    else
     {
-        if( ascii_dev != nullptr )
-        {
-            motor::controls::types::ascii_keyboard_t keyboard( ascii_dev ) ;
-            
-            using layout_t = motor::controls::types::ascii_keyboard_t ;
-            using key_t = layout_t::ascii_key ;
-            
-            for( size_t i=0; i<size_t(key_t::num_keys); ++i )
-            {
-                auto const ks = keyboard.get_state( key_t( i ) ) ;
-                if( ks != motor::controls::components::key_state::none ) 
-                {
-                    motor::log::global_t::status( layout_t::to_string( key_t(i) ) + " : " + 
-                        motor::controls::components::to_string(ks) ) ;
-                }
-            }
-        }        
+        std::fprintf( stderr, "Device search must find both mouse and keyboard.\n" );
     }
 
-    #endif
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
+    motor::release( motor::move( keyboard ) );
+    motor::release( motor::move( mouse ) );
+
+    return ok;
+}
+} // namespace
+
+int_t main( void_t )
+{
+    auto const initial = motor::memory::global::get_sib();
+    bool_t const ok = test_devices();
+
+    if( motor::memory::global::get_sib() != initial )
+    {
+        motor::memory::global::dump_to_std();
+        return 2;
+    }
+
+    return ok ? 0 : 1;
 }
