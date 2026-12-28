@@ -1,42 +1,65 @@
+#include "format_test.hpp"
 
+using namespace motor::core::types;
 
-
-#include <motor/format/global.h>
-#include <motor/format/aseprite/aseprite_module.h>
-
-#include <motor/io/database.h>
-#include <motor/log/global.h>
-
-#include <motor/math/vector/vector4.hpp>
-
-// this test only tests formal correctness. It allows the programmer
-// to step through the import process and observe the values and 
-// structures created. 
-// @todo in the future, here we could place some real tests for testing
-// the correct importing proces.
-int main( int argc, char ** argv )
+namespace
 {
-    motor::format::module_registry_mtr_t mod_reg = motor::format::global::register_default_modules( 
-        motor::shared( motor::format::module_registry_t(), "mod registry"  ) ) ;
-    
+bool_t check_giraffe( motor::format::mesh_item_cref_t mesh )
+{
+    if( mesh.geos.size() != 1 )
     {
-        motor::io::database_t db = motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
+        std::fprintf( stderr, "Expected a single group in giraffe.obj.\n" );
+        return false;
+    }
 
-        // import obj asset. 
-        {
-            auto item = mod_reg->import_from( motor::io::location_t( "meshes.giraffe.obj" ), "wavefront", &db ) ;
-        }
+    auto const & geometry = mesh.geos.front();
+    auto const & polygons = geometry.poly.polygons;
 
-        // @todo make some real tests here.
+    if( geometry.name.find( "zurafa_biblo" ) == motor::string_t::npos || polygons.size() != 548 ||
+        geometry.poly.indices.size() != 548 * 4 )
+    {
+        std::fprintf( stderr, "Expected 548 quads in the zurafa_biblo group.\n" );
+        return false;
+    }
+
+    for( size_t i = 0; i < polygons.size(); ++i )
+    {
+        if( polygons[ i ] != 4 )
         {
+            std::fprintf( stderr, "Polygon %zu is not a quad.\n", i );
+            return false;
         }
     }
 
-    motor::release( motor::move( mod_reg ) ) ;
+    if( geometry.material_idx >= mesh.materials.size() ||
+        mesh.materials[ geometry.material_idx ].original_name != "wire_177088026" )
+    {
+        std::fprintf( stderr, "Expected the material from giraffe_obj.mtl.\n" );
+        return false;
+    }
 
-    motor::io::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
+    return true;
+}
 
-    return 0 ;
+bool_t import_obj( motor::format::module_registry_ref_t modules, motor::io::database_ref_t db )
+{
+    motor::io::location_t const location( "meshes.giraffe.obj" );
+    auto * item = modules.import_from( location, "wavefront", &db ).get();
+
+    auto const * mesh = dynamic_cast< motor::format::mesh_item_cptr_t >( item );
+    if( !mesh )
+    {
+        std::fprintf( stderr, "Could not import giraffe.obj as a mesh.\n" );
+    }
+
+    bool_t const ok = mesh && check_giraffe( *mesh );
+    motor::format::release( motor::move( item ) );
+
+    return ok;
+}
+} // namespace
+
+int_t main( void_t )
+{
+    return format_test::run( import_obj );
 }

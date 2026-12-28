@@ -89,13 +89,6 @@
                     <frame sprite="idle_6" duration="50" />
                     <frame sprite="idle_7" duration="50" />
                 </animation>
-                <animation name="run">
-                    <frame sprite="run_0" duration="10" />
-                    <frame sprite="run_1" duration="12" />
-                    <frame sprite="run_2" duration="9" />
-                    <frame sprite="run_3" duration="6" />
-                </animation>
-
             </animations>
 
         </sprite_sheet>

@@ -1,238 +1,197 @@
+#include "format_test.hpp"
 
-
-
-#include <motor/format/global.h>
 #include <motor/format/motor/motor_module.h>
 
-#include <motor/io/database.h>
-#include <motor/log/global.h>
+#include <algorithm>
+#include <utility>
 
-#include <motor/math/vector/vector4.hpp>
+using namespace motor::core::types;
 
-namespace this_file
+namespace
 {
-    using namespace motor::core::types ;
+using document_t = motor::format::motor_document_t;
+using sheet_t = document_t::sprite_sheet_t;
 
-    struct sprite_sheet
+document_t import_document( motor::format::module_registry_ref_t modules,
+    motor::io::database_ref_t db, motor::io::location_cref_t location )
+{
+    auto * item = modules.import_from( location, &db ).get();
+    document_t document;
+
+    if( auto * source = dynamic_cast< motor::format::motor_item_ptr_t >( item ) )
     {
-        struct animation
-        {
-            struct sprite
-            {
-                size_t idx ;
-                size_t begin ;
-                size_t end ;
-            };
-            size_t duration ;
-            motor::vector< sprite > sprites ;
-        };
-        motor::vector< animation > animations ;
+        document = std::move( source->doc );
+    }
+    else
+    {
+        std::fprintf( stderr, "Could not import %s.\n", location.as_string().c_str() );
+    }
 
-        struct sprite
-        {
-            motor::math::vec4f_t rect ;
-            motor::math::vec2f_t pivot ;
-        };
-        motor::vector< sprite > rects ;
-    };
+    motor::format::release( motor::move( item ) );
+    return document;
 }
 
-//
-int main( int argc, char ** argv )
+bool_t check_sheet( motor::format::module_registry_ref_t modules, motor::io::database_ref_t db,
+    sheet_t const & sheet )
 {
-    motor::vector< this_file::sprite_sheet > sheets ;
+    auto const location = motor::io::location_t::from_path( sheet.image.src );
+    auto * item = modules.import_from( location, &db ).get();
+    auto const * image = dynamic_cast< motor::format::image_item_cptr_t >( item );
 
-    motor::format::module_registry_mtr_t mod_reg = motor::format::global::register_default_modules( 
-        motor::shared( motor::format::module_registry_t(), "mod registry"  ) ) ;
-    
-
-    // import motor file
+    if( !image || !image->img || !image->img->get_image_ptr() )
     {
-        motor::io::database_t db = motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
-        
-        auto item = mod_reg->import_from( motor::io::location_t( "sprite_sheet.motor" ), &db ) ;
-        
-        if( auto * ni = dynamic_cast<motor::format::motor_item_mtr_t>( item.get() ); ni != nullptr )
-        {
-            motor::format::motor_document_t doc = std::move( ni->doc ) ;
-
-            // taking all slices
-            motor::graphics::image_t imgs ;
-
-            // load images
-            {
-                motor::vector< motor::format::future_item_t > futures ;
-                for( auto const & ss : doc.sprite_sheets )
-                {
-                    auto const l = motor::io::location_t::from_path( motor::io::path_t(ss.image.src) ) ;
-                    futures.emplace_back( mod_reg->import_from( l, &db ) ) ;
-                }
-
-                for( size_t i=0; i<doc.sprite_sheets.size(); ++i )
-                {
-                    if( auto * ii = dynamic_cast<motor::format::image_item_mtr_t>( futures[i].get() ) ; ii != nullptr )
-                    {
-                        imgs.append( *ii->img ) ;
-                        motor::release( motor::move( ii->img ) ) ;
-                        motor::release( motor::move( ii ) ) ;
-                    }
-                    else
-                    {
-                        motor::release( motor::move( ii ) ) ;
-                        std::exit( 1 ) ;
-                    }
-
-                    this_file::sprite_sheet ss ;
-                    sheets.emplace_back( ss ) ;
-                }
-            }
-            
-            // make sprite animation infos
-            {
-                // as an image array is used, the max dims need to be
-                // used to compute the particular rect infos
-                auto dims = imgs.get_dims() ;
-                    
-                size_t i=0 ;
-                for( auto const & ss : doc.sprite_sheets )
-                {
-                    auto & sheet = sheets[i++] ;
-
-                    for( auto const & s : ss.sprites )
-                    {
-                        motor::math::vec4f_t const rect = 
-                            (motor::math::vec4f_t( s.animation.rect ) + 
-                                motor::math::vec4f_t(0.5f,0.5f, 0.5f, 0.5f))/ 
-                            motor::math::vec4f_t( dims.xy(), dims.xy() )  ;
-
-                        motor::math::vec2f_t const pivot =
-                            motor::math::vec2f_t( s.animation.pivot ) / 
-                            motor::math::vec2f_t( dims.xy() ) ;
-
-                        this_file::sprite_sheet::sprite s_ ;
-                        s_.rect = rect ;
-                        s_.pivot = pivot ;
-
-                        sheet.rects.emplace_back( s_ ) ;
-                    }
-
-                    for( auto const & a : ss.animations )
-                    {
-                        this_file::sprite_sheet::animation a_ ;
-
-                        size_t tp = 0 ;
-                        for( auto const & f : a.frames )
-                        {
-                            auto iter = std::find_if( ss.sprites.begin(), ss.sprites.end(), 
-                                [&]( motor::format::motor_document_t::sprite_sheet_t::sprite_cref_t s )
-                            {
-                                return s.name == f.sprite ;
-                            } ) ;
-
-                            size_t const d = std::distance( ss.sprites.begin(), iter ) ;
-                            this_file::sprite_sheet::animation::sprite s_ ;
-                            s_.begin = tp ;
-                            s_.end = tp + f.duration ;
-                            s_.idx = d ;
-                            a_.sprites.emplace_back( s_ ) ;
-
-                            tp = s_.end ;
-                        }
-                        a_.duration = tp ;
-                        sheet.animations.emplace_back( std::move( a_ ) ) ;
-                    }
-                }
-            }
-
-            motor::release( motor::move( ni ) ) ;
-        }
+        std::fprintf( stderr, "Could not load %s.\n", sheet.image.src.c_str() );
+        motor::format::release( motor::move( item ) );
+        return false;
     }
-    
-    // export 
+
+    auto const dims = image->img->get_dims();
+    motor::format::release( motor::move( item ) );
+
+    for( auto const & sprite : sheet.sprites )
     {
-        motor::io::database_t db = motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
+        auto const & rect = sprite.animation.rect;
 
-        motor::format::motor_document doc ;
-        
-        for( size_t no = 0; no < 3; ++no )
+        if( rect.x() > rect.z() || rect.y() > rect.w() || rect.z() >= dims.x() ||
+            rect.w() >= dims.y() )
         {
-            motor::format::motor_document_t::sprite_sheet_t ss ;
-            ss.name = "sprite_sheet_name." + motor::to_string(no) ;
-
-            {
-                 motor::format::motor_document_t::sprite_sheet_t::image_t img ;
-                 img.src = "images/a_img."+motor::to_string(no)+".png" ;
-                 ss.image = img ;
-            }
-
-            for( size_t i=0; i<10; ++i )
-            {
-                motor::format::motor_document_t::sprite_sheet_t::sprite_t sp ;
-                sp.name = "sprite." + motor::to_string(i) ;
-                sp.animation.rect = motor::math::vec4ui_t() ;
-                sp.animation.pivot = motor::math::vec2i_t() ;
-
-                ss.sprites.emplace_back( sp ) ;
-            }
-
-            for( size_t i=0; i<3; ++i )
-            {
-                motor::format::motor_document_t::sprite_sheet_t::animation_t ani ;
-                ani.name = "animation." + motor::to_string(i) ;
-
-                for( size_t j=0; j<10; ++j )
-                {
-                    motor::format::motor_document_t::sprite_sheet_t::animation_t::frame_t fr ;
-                    fr.sprite = "sprite." +motor::to_string(j) ;
-                    fr.duration = 50 ;
-                    ani.frames.emplace_back( std::move( fr ) ) ;
-                }
-
-                ss.animations.emplace_back( std::move( ani ) ) ;
-            }
-
-            doc.sprite_sheets.emplace_back( ss ) ;
-        }
-        
-        auto item = mod_reg->export_to( motor::io::location_t( "sprite_sheet_export.motor" ), &db, 
-            motor::shared( motor::format::motor_item_t( std::move( doc ) ) ) ) ;
-
-        if( auto * si = dynamic_cast<motor::format::status_item_mtr_t>(item.get()); si != nullptr )
-        {
-            motor::log::global_t::status( si->msg ) ;
-            motor::release( motor::move( si ) ) ;
+            std::fprintf( stderr, "Invalid rectangle for %s.\n", sprite.name.c_str() );
+            return false;
         }
     }
 
-    // import export the same file
+    for( auto const & animation : sheet.animations )
     {
-        motor::io::database_t db = motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
-
-        auto im_item = mod_reg->import_from( motor::io::location_t( "sprite_sheet.motor" ), &db ) ;
-        
-        if( auto * ni = dynamic_cast<motor::format::motor_item_mtr_t>( im_item.get() ); ni != nullptr )
+        if( animation.frames.empty() )
         {
-            motor::format::motor_document_t doc = std::move( ni->doc ) ;
-            auto ex_item = mod_reg->export_to( motor::io::location_t( "imported_one.motor" ), &db, 
-                motor::shared( motor::format::motor_item_t( std::move( doc ) ) ) ) ;
+            std::fprintf( stderr, "No frames in %s.\n", animation.name.c_str() );
+            return false;
+        }
 
-            if( auto * si = dynamic_cast<motor::format::status_item_mtr_t>(ex_item.get()); si != nullptr )
+        for( auto const & frame : animation.frames )
+        {
+            auto const sprite =
+                std::ranges::find( sheet.sprites, frame.sprite, &sheet_t::sprite_t::name );
+
+            if( sprite == sheet.sprites.end() || frame.duration == 0 )
             {
-                motor::log::global_t::status( si->msg ) ;
-                motor::release( motor::move( si ) ) ;
+                std::fprintf( stderr, "Invalid frame %s in %s.\n", frame.sprite.c_str(),
+                    animation.name.c_str() );
+                return false;
             }
-
-            motor::release( motor::move( ni ) ) ;
         }
     }
 
-    sheets.~vector() ;
+    return true;
+}
 
-    motor::release( motor::move( mod_reg ) ) ;
+bool_t same_sprite( sheet_t::sprite_cref_t a, sheet_t::sprite_cref_t b )
+{
+    auto const same_hit = []( sheet_t::sprite_t::hit_cref_t x, sheet_t::sprite_t::hit_cref_t y )
+    {
+        return x.name == y.name && x.rect.equal( y.rect ).all();
+    };
 
-    motor::io::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
+    return a.name == b.name && a.animation.rect.equal( b.animation.rect ).all() &&
+           a.animation.pivot.equal( b.animation.pivot ).all() &&
+           a.collision.rect.equal( b.collision.rect ).all() &&
+           std::ranges::equal( a.hits, b.hits, same_hit );
+}
 
-    return 0 ;
+bool_t same_animation( sheet_t::animation_cref_t a, sheet_t::animation_cref_t b )
+{
+    auto const same_frame =
+        []( sheet_t::animation_t::frame_cref_t x, sheet_t::animation_t::frame_cref_t y )
+    {
+        return x.sprite == y.sprite && x.duration == y.duration;
+    };
+
+    return a.name == b.name && a.object == b.object &&
+           std::ranges::equal( a.frames, b.frames, same_frame );
+}
+
+bool_t same_sheet( sheet_t const & a, sheet_t const & b )
+{
+    return a.name == b.name && a.image.src == b.image.src &&
+           std::ranges::equal( a.sprites, b.sprites, same_sprite ) &&
+           std::ranges::equal( a.animations, b.animations, same_animation );
+}
+
+bool_t round_trip( motor::format::module_registry_ref_t modules, motor::io::database_ref_t db )
+{
+    auto const source =
+        import_document( modules, db, motor::io::location_t( "sprite_sheet.motor" ) );
+    auto const & sheets = source.sprite_sheets;
+
+    if( sheets.size() != 2 )
+    {
+        std::fprintf( stderr, "Expected two sprite sheets.\n" );
+        return false;
+    }
+
+    auto const & industrial = sheets[ 0 ];
+    auto const & enemies = sheets[ 1 ];
+
+    if( industrial.name != "industrial" || industrial.sprites.size() != 8 ||
+        industrial.animations.size() != 1 || industrial.animations.front().name != "idle" ||
+        industrial.animations.front().frames.size() != 8 )
+    {
+        std::fprintf( stderr, "Expected the eight-frame idle animation in industrial.\n" );
+        return false;
+    }
+
+    if( enemies.name != "enemies" || enemies.sprites.size() != 12 ||
+        enemies.animations.size() != 3 )
+    {
+        std::fprintf( stderr, "Expected twelve sprites and three animations in enemies.\n" );
+        return false;
+    }
+
+    for( auto const & sheet : sheets )
+    {
+        if( !check_sheet( modules, db, sheet ) )
+        {
+            return false;
+        }
+    }
+
+    motor::io::path_t const output( EXPORT_PATH );
+    motor::io::location_t const location( "round_trip.motor" );
+
+    motor::filesystem::create_directories( output );
+    motor::filesystem::remove( output / location.as_path() );
+
+    {
+        motor::io::database_t writer( output );
+        auto copy = motor::shared( motor::format::motor_item_t( document_t( source ) ) );
+        auto * item = modules.export_to( location, &writer, motor::move( copy ) ).get();
+
+        auto const * status = dynamic_cast< motor::format::status_item_cptr_t >( item );
+        bool_t const exported = status && status->msg == "Exported motor document";
+        motor::format::release( motor::move( item ) );
+
+        if( !exported )
+        {
+            std::fprintf( stderr, "Could not export round_trip.motor.\n" );
+            return false;
+        }
+    }
+
+    // A fresh database indexes the file just written by the exporter.
+    motor::io::database_t reader( output );
+    auto const result = import_document( modules, reader, location );
+
+    if( !std::ranges::equal( sheets, result.sprite_sheets, same_sheet ) )
+    {
+        std::fprintf( stderr, "Sprite sheet data changed during export and reimport.\n" );
+        return false;
+    }
+
+    return true;
+}
+} // namespace
+
+int_t main( void_t )
+{
+    return format_test::run( round_trip );
 }

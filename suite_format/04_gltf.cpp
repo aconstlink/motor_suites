@@ -1,62 +1,88 @@
+#include "format_test.hpp"
 
-
-
-#include <motor/format/global.h>
 #include <motor/scene/global.h>
-#include <motor/scene/visitor/log_visitor.h>
+#include <motor/wire/release.hpp>
 
-#include <motor/io/database.h>
-#include <motor/log/global.h>
+using namespace motor::core::types;
 
-#include <motor/math/vector/vector4.hpp>
-
-// this test only tests formal correctness. It allows the programmer
-// to step through the import process and observe the values and 
-// structures created. 
-// @todo in the future, here we could place some real tests for testing
-// the correct importing proces.
-int main( int argc, char ** argv )
+namespace
 {
-    motor::scene::global::init() ;
-
-    motor::format::module_registry_mtr_t mod_reg = motor::format::global::register_default_modules( 
-        motor::shared( motor::format::module_registry_t(), "mod registry"  ) ) ;
-    
+bool_t check_scene( motor::format::scene_item_cref_t scene )
+{
+    if( !scene.root || scene.materials.size() != 1 || scene.materials.front().name != "Material" )
     {
-        motor::io::database_t db = motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
-
-        // import the gltf asset.
-        {
-            //auto item = mod_reg->import_from( motor::io::location_t( "gltf.2CylinderEngine.glTF.2CylinderEngine.gltf" ), &db ) ;
-            //auto item = mod_reg->import_from( motor::io::location_t( "gltf.box.glTF.Box.gltf" ), &db ) ;
-            auto item = mod_reg->import_from( motor::io::location_t( "gltf.simple_camera.simple_camera.gltf" ), &db ) ;
-
-            auto * ret_item = item.get() ;
-
-            // test scene with visitor
-            if( auto * scene_item = dynamic_cast<motor::format::scene_item_ptr_t>( ret_item ); scene_item!= nullptr )
-            {
-                motor::scene::log_visitor_t lv ;
-                auto * root = scene_item->root ;
-
-                motor::scene::node_t::traverser( root ).apply( &lv ) ;
-                
-            }
-
-            motor::release( motor::move( ret_item ) ) ;
-        }
-        
-        // @todo make some real tests here.
-        {
-        }
+        std::fprintf( stderr, "Expected a scene root and one material named Material.\n" );
+        return false;
     }
 
-    motor::release( motor::move( mod_reg ) ) ;
+    if( scene.cameras.size() != 1 )
+    {
+        std::fprintf( stderr, "Expected one camera in simple_camera.gltf.\n" );
+        return false;
+    }
 
-    motor::scene::global::deinit() ;
-    motor::io::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
+    auto const & camera = scene.cameras.front();
 
-    return 0 ;
+    if( camera.camera_name != "Camera" || !camera.node || !camera.cam ||
+        !camera.cam->is_perspective() )
+    {
+        std::fprintf( stderr, "Expected a perspective camera named Camera.\n" );
+        return false;
+    }
+
+    if( !scene.start_node || !scene.merger_node || scene.animations.size() != 1 )
+    {
+        std::fprintf( stderr, "Expected an animation graph with one clip.\n" );
+        return false;
+    }
+
+    auto const & clip = scene.animations.front();
+
+    if( clip.name != "CameraAction" || !clip.node || !clip.weight || scene.keyframe_time_min != 0 ||
+        scene.keyframe_time_max != 1791 )
+    {
+        std::fprintf( stderr, "Expected CameraAction from 0 to 1791 ms.\n" );
+        return false;
+    }
+
+    return true;
+}
+
+bool_t import_scene( motor::format::module_registry_ref_t modules, motor::io::database_ref_t db )
+{
+    motor::io::location_t const location( "gltf.simple_camera.simple_camera.gltf" );
+    auto * item = modules.import_from( location, &db ).get();
+
+    auto * scene = dynamic_cast< motor::format::scene_item_ptr_t >( item );
+    bool_t const ok = scene && check_scene( *scene );
+
+    if( scene )
+    {
+        // Disconnect the animation graph before releasing the scene and its cameras.
+        motor::wire::release( motor::move( scene->start_node ) );
+        motor::wire::release( motor::move( scene->merger_node ) );
+
+        for( auto & clip : scene->animations )
+        {
+            motor::wire::release( motor::move( clip.node ) );
+            motor::wire::release( motor::move( clip.weight ) );
+        }
+    }
+    else
+    {
+        std::fprintf( stderr, "Could not import simple_camera.gltf as a scene.\n" );
+    }
+
+    motor::format::release( motor::move( item ) );
+    return ok;
+}
+} // namespace
+
+int_t main( void_t )
+{
+    motor::scene::global::init();
+    int_t const result = format_test::run( import_scene );
+    motor::scene::global::deinit();
+
+    return result;
 }
