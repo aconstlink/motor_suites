@@ -38,3 +38,5 @@ foreach( _test ${tests} )
       RUNTIME DESTINATION bin )
 
 endforeach()
+
+add_subdirectory( gi )

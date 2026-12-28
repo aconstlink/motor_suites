@@ -1,6 +1,6 @@
-# Camera and shadow mapping examples
+# Graphics techniques
 
-These three applications demonstrate camera movement and shadow mapping in motor.
+These applications demonstrate camera movement, shadow mapping and global illumination in motor.
 The shadow mapping examples use imported glTF scenes, the scene graph, msl shaders
 and the HDR postprocessing pipeline.
 
@@ -9,6 +9,7 @@ and the HDR postprocessing pipeline.
 | [00_camera_movement](00_camera_movement.cpp) | Free camera and animated spline camera | Keyboard/mouse camera control and visualizing camera motion. |
 | [01_shadow_mapping](01_shadow_mapping.cpp) | Imported camera named `cam.sun` | Shadow mapping using an explicitly authored light camera. |
 | [02_camera_fit_shadow_mapping](02_camera_fit_shadow_mapping.cpp) | Generated from the scene bounds and a directional light | Automatic shadow-camera fitting, with scene culling bounds and position/normal visualization. |
+| [03_gi](gi/README.md) | Orbit around a Cornell box | Compare direct light, patch radiosity and voxel cone tracing under a movable ceiling light. |
 
 ## 00_camera_movement
 
@@ -108,11 +109,10 @@ pass is implemented.
 
 ## Build
 
-All three targets are defined in this directory's [CMakeLists.txt](CMakeLists.txt).
-From the repository root, with an existing configured build directory:
+Build these targets from the repository root using a configured build directory.
 
 ```sh
-cmake --build <build-dir> --config Debug --target 00_camera_movement 01_shadow_mapping 02_camera_fit_shadow_mapping
+cmake --build <build-dir> --config Debug --target 00_camera_movement 01_shadow_mapping 02_camera_fit_shadow_mapping 03_gi
 ```
 
 The shadow mapping examples use motor's IO database to access the assets under `working`.
