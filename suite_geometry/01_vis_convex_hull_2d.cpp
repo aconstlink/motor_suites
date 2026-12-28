@@ -1,466 +1,279 @@
-
 #include <motor/platform/global.h>
 
+#include <motor/geometry/2d/convex_hull_2d.hpp>
 #include <motor/gfx/primitive/primitive_render_2d.h>
-
-#include <motor/io/global.h>
-
-#include <motor/noise/method/value_noise.h>
 #include <motor/math/camera/3d/orthographic_projection.hpp>
+#include <motor/noise/method/value_noise.h>
 
-#include <motor/std/vector_pod>
-#include <motor/std/insertion_sort.hpp>
+using namespace motor::core::types;
 
-#include <motor/log/global.h>
-#include <motor/memory/global.h>
-#include <motor/concurrent/global.h>
-
-
-namespace algorithm
+namespace
 {
-    using namespace motor::core::types ;
+using point_t = motor::math::vec2f_t;
+using color_t = motor::math::vec4f_t;
+using mouse_t = motor::controls::types::three_mouse_t;
+using hull_t = motor::geometry::convex_hull_2d< float_t >;
 
-    template< typename CONT_T >
-    class convex_hull
+class hull_app : public motor::application::app
+{
+    motor::gfx::primitive_render_2d_t _renderer;
+    window_id_t _canvas = size_t( -1 );
+    point_t _size = point_t( 800.0f );
+    bool_t _mouse_inside = false;
+
+    // Two lattice entries per point, including at the slider maximum of 1000.
+    motor::noise::value_noise_t _noise{ 727439126, 11, 2 };
+    hull_t::points_t _points;
+    hull_t _hull;
+    size_t _dragged = size_t( -1 );
+
+    bool_t _triangle = false;
+    int_t _count = 170;
+    float_t _spread = 0.25f;
+    float_t _radius = 2.0f;
+    bool_t _index_colors = false;
+
+    void_t generate_points( void_t )
     {
-        using container_t = CONT_T ;
+        _dragged = size_t( -1 );
+        auto const extent = _size * _spread;
 
-    public:
-
-        // inplace convex hull algorithm
-        // returns the number of hull edges stored at the beginning of
-        // the points container. So the algo swaps the hull points to 
-        // the beginning of the point container. 
-        // e0 => [p0,p1], e1 =>[p1,p2], e2 => [p2,p3], ...
-        // @note The algo fails if two points lay too close together. 
-        // Just think about those points. Do you really need such points?
-        // So a solution to that is simply merge points which are nearly 
-        // lay on the same spot!
-        static size_t perform( container_t & points ) noexcept
+        if( _triangle )
         {
-            size_t idx = 0 ;
-            
-            // starting with a point on the hull makes it 
-            // much simpler, so find the most left point.
-            {
-                for( size_t i=1; i<points.size(); ++i )
-                {
-                    if( points[i].x() < points[idx].x() ) idx = i ;
-                }
-                std::swap( points[0], points[idx] ) ; idx = 0 ;
-            }
-
-            size_t num_restarts = 0 ;
-            size_t num_segs = 0 ;
-            for( size_t i = idx + 1; i< points.size(); ++i )
-            {
-                auto const dir = (points[i] - points[idx]).normalize() ;
-                auto const ortho = dir.ortho() ;
-                
-                bool_t is_restart = false ;
-                for( size_t j = i + 1; j<points.size(); ++j )
-                {
-                    auto const dist = ortho.dot( points[j] - points[idx] ) ;
-
-                    // point is on the line. Dont take it. It causes 
-                    // trouble.
-                    if( motor::math::fn<float_t>::abs(dist) < 0.001f ) continue ;
-                    
-                    // if we find a point that is more to the side 
-                    // we test, we just change to that point and restart
-                    // the hull finding. I think this is much like 
-                    // the gift wrap convex hull algo.
-                    if( dist < 0.0f )
-                    {
-                        std::swap( points[i], points[j] ) ;
-                        --i ;
-                        ++num_restarts ;
-                        is_restart = true ;
-                        break ;
-                    }
-                }
-
-                // using num_restars to track infinite loop
-                // because --i.
-                if( num_restarts > points.size() ) break ; 
-
-                if( is_restart ) continue ;
-                num_restarts = 0 ;
-
-                { 
-                    // if the distance with the first convex hull point at idx==0
-                    // now is > 0.0f, we just
-                    // made the circle complete has we have
-                    // to quit the iteration. Comment out 
-                    // the "else if" and see what happens.
-                    auto const dist = ortho.dot( points[i] - points[0] ) ;
-
-                    if( motor::math::fn<float_t>::abs(dist) < 0.001f)
-                    {
-                        // point is on the line
-                    }
-                    else if( dist > 0.0f ) break ;
-
-                    ++num_segs ;
-                    ++idx ;
-                    
-                }
-            }
-            return num_segs + 1;
+            // The fourth point lies on the bottom edge.
+            _points = { -extent, point_t( extent.x(), -extent.y() ), point_t( 0.0f, extent.y() ),
+                point_t( 0.0f, -extent.y() ) };
         }
-    };
-}
+        else
+        {
+            _points.resize( _count );
 
-namespace this_file
-{
-    using namespace motor::core::types ;
+            for( uint_t i = 0; i < _points.size(); ++i )
+            {
+                auto const x = _noise.lattice( 2 * i );
+                auto const y = _noise.lattice( 2 * i + 1 );
 
-    class my_app : public motor::application::app
+                _points[ i ] = point_t( x, y ) * extent;
+            }
+        }
+
+        _hull.construct( _points );
+    }
+
+    size_t pick_point( point_t const & cursor ) const
     {
-        motor_this_typedefs( my_app ) ;
-        
-        motor::gfx::primitive_render_2d_t pr ;
+        size_t closest = size_t( -1 );
+        float_t const radius = _radius + 7.0f;
+        float_t distance = radius * radius;
 
-        motor::noise::value_noise_t _vn ;
-
-
-    private: // window stuff
-
-        size_t _wid_tool = size_t(-1) ;
-        motor::math::vec2f_t _dims = motor::math::vec2f_t( 800.0f ) ;
-
-        bool_t _lock_point_mouse = false ;
-        motor::math::vec2f_t _cur_mouse ;
-        size_t _cur_sel_point = size_t(-1) ;
-
-    private:
-
-        enum class distribution
+        for( size_t i = 0; i < _points.size(); ++i )
         {
-            random, 
-            triangle
-        };
-        distribution _distri ;
+            auto const d = ( _points[ i ] - cursor ).length2();
 
-        float_t _point_radius = 1.0f ;
-
-        // draw the indices as the main color
-        bool_t _draw_index_color = false ;
-
-        uint_t _num_points = 170 ;
-        size_t _num_segments = 0 ;
-
-        // internal for completely recomputing the points
-        bool_t _recompute_points = true ;
-        
-        // spread points over the window
-        float_t _spread_points = 0.25f ;
-        
-        // do initial sort by x component
-        bool_t _do_sort = true ;
-
-        motor::vector< motor::math::vec2f_t > _points ;
-                
-    private:
-
-        //****************************************************************************************
-        virtual void_t on_init( void_t ) noexcept
-        {
+            if( d <= distance )
             {
-                _wid_tool = this_t::create_window( motor::application::window_info_t::create( 100, 100, 400, 400, 
-                    motor::application::graphics_generation::gen4_auto ) ) ;
-            }
-
-            {
-                this_t::create_window( motor::application::window_info_t::create( 500, 100, int_t(_dims.x()), int_t(_dims.y()), 
-                    motor::application::graphics_generation::gen4_gl4 ) ) ;
-            }
-
-            _vn = motor::noise::value_noise_t( 727439126, 10, 2 ) ;
-
-            pr.init( "my_prim_render" ) ;
-        }
-
-        //***************************************************************************************************
-        virtual void_t on_device( device_data_in_t dd ) noexcept 
-        {
-            motor::controls::types::three_mouse mouse( dd.mouse ) ;
-            _cur_mouse = mouse.get_local() * motor::math::vec2f_t( 2.0f ) - motor::math::vec2f_t( 1.0f ) ;
-            _cur_mouse = _cur_mouse * _dims * motor::math::vec2f_t(0.5f) ;
-            //std::printf( "%f;%f\n", _cur_mouse.x(), _cur_mouse.y() ) ;
-
-            bool_t const pressed = mouse.is_pressed( motor::controls::types::three_mouse::button::left ) ;
-            bool_t const released = mouse.is_released( motor::controls::types::three_mouse::button::left ) ;
-
-            if( _cur_sel_point != size_t(-1) && pressed )
-            {
-                _lock_point_mouse = true ;
-            }
-            else if( released )
-                _lock_point_mouse = false ;
-        }
-
-        //****************************************************************************************
-        virtual void_t on_event( window_id_t const wid, 
-                motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
-        {
-            // if any window closes, close the app
-            if( sv.close_changed ) this->close() ;
-            if( sv.resize_changed && wid != _wid_tool )
-            {
-                _dims = motor::math::vec2f_t( 
-                    float_t( sv.resize_msg.w ), 
-                    float_t( sv.resize_msg.h ) ) ; 
-
-                _recompute_points = true ;
+                closest = i;
+                distance = d;
             }
         }
 
-        //****************************************************************************************
-        virtual void_t on_update( motor::application::app::update_data_in_t ud ) noexcept 
+        return closest;
+    }
+
+    void_t on_init( void_t ) noexcept override
+    {
+        using generation = motor::application::graphics_generation;
+        using window_t = motor::application::window_info_t;
+
+        auto tools = window_t::create( 100, 100, 400, 400, generation::gen4_auto );
+        tools.window_name = "Convex hull controls";
+        create_window( tools );
+
+        auto canvas = window_t::create(
+            520, 100, int_t( _size.x() ), int_t( _size.y() ), generation::gen4_gl4 );
+        canvas.window_name = "Convex hull";
+        _canvas = create_window( canvas );
+
+        _renderer.init( "convex_hull" );
+        generate_points();
+    }
+
+    void_t on_event( window_id_t const wid,
+        motor::application::window_message_listener::state_vector_cref_t events ) noexcept override
+    {
+        if( events.close_changed )
         {
-            if( _recompute_points )
+            close();
+        }
+
+        if( wid != _canvas )
+        {
+            return;
+        }
+
+        if( events.mouse_msg_changed )
+        {
+            _mouse_inside =
+                events.mouse_msg.state != motor::application::mouse_message_t::state_type::leave;
+
+            if( !_mouse_inside )
             {
-                if( _distri == distribution::random )
-                {
-                    _points.resize( _num_points ) ;
-                    for( uint_t i=0; i<_num_points; ++i )
-                    {
-                        _points[i] = this_t::rand_point( i ) * _dims * motor::math::vec2f_t(_spread_points) ;
-                    }
-
-                    // inplace dublicate point merge
-                    {
-                        size_t size = _points.size() ;
-                        for( uint_t i=0; i<size; ++i )
-                        {
-                            for( uint_t j=i+1; j<size; ++j )
-                            {
-                                if( (_points[i] - _points[j]).length2() < 0.0001f )
-                                {
-                                    std::swap( _points[j--], _points[--size] ) ;
-                                }
-                            }
-                        }
-                        _points.resize( size ) ;
-                        _num_points = uint_t( size ) ;
-                    }
-
-                }
-                else if( _distri == distribution::triangle )
-                {
-                    _num_points = 4 ;
-                    motor::math::vec2f_t const points[3] = 
-                    {
-                        -_dims* _spread_points,
-                        +_dims* _spread_points*motor::math::vec2f_t(1.0f, -1.0f),
-                        motor::math::vec2f_t(0.0, _dims.y()* _spread_points)
-                    } ;
-                    _points.resize( _num_points ) ;
-                    for( size_t i=0; i<3; ++i )
-                    {
-                        _points[i] = points[i] ;
-                    }
-                    _points[3] = (_points[0] + _points[1])*0.5f ;
-                }
-                
-                #if 0
-                if( _do_sort )
-                {
-                    motor::mstd::insertion_sort< decltype(_points) >::for_all( _points, [&]( motor::math::vec2f_cref_t a, motor::math::vec2f_cref_t b )
-                    {
-                        return a.x() < b.x() ;
-                    } ) ;
-                }
-                #endif
-
-                _recompute_points = false ;
-            }
-
-            _num_segments = algorithm::convex_hull< decltype(_points) >::perform( _points ) ;
-
-            {
-                size_t hit = size_t(-1) ;
-                float_t min_d = !_lock_point_mouse ? _point_radius*_point_radius*80.0f : _dims.length2() * 2.0f ;
-                for( size_t i=0; i<_points.size(); ++i )
-                {
-                    float_t const d = (_points[i] - _cur_mouse).length2() ;
-                    if( d <= min_d )
-                    {
-                        //std::printf("%zu\n", i) ;
-                        hit = i ;
-                        min_d = d ;
-                    }
-                }
-                
-                if( hit == size_t(-1) ) _lock_point_mouse = false ;
-                if( _lock_point_mouse )
-                {
-                    _points[hit] = _cur_mouse ;
-                }
-                
-                _cur_sel_point = hit ;
+                _dragged = size_t( -1 );
             }
         }
 
-        //****************************************************************************************
-        virtual void_t on_graphics( motor::application::app::graphics_data_in_t ) noexcept 
+        auto const & resize = events.resize_msg;
+
+        if( events.resize_changed && resize.resize && resize.w && resize.h )
         {
-            static float_t inc = 0.0f ;
+            point_t const size( float_t( resize.w ), float_t( resize.h ) );
 
-            // draw points
+            if( !_size.equal( size ).all() )
             {
-                motor::math::vec4f_t const col_a(1.0f, 1.0f, 1.0f, 1.0f ) ;
-                motor::math::vec4f_t const col_b(1.0f, 0.0f, 1.0f, 1.0f ) ;
-                pr.draw_circles( 1, 10, _points.size(), [&]( size_t const i )
-                {
-                    float_t radius = _point_radius ;
-                    motor::math::vec4f_t color( 0.0f, 0.0f, 0.0f, 1.0f ) ;
-                    if( _draw_index_color )
-                        color = motor::math::vec4f_t( motor::math::vec3f_t (float_t(i)/float_t(_points.size())), 1.0f ) ;
-                    else if( (i / _num_segments) < 1 )
-                    {
-                        color = motor::math::vec4f_t( 1.0f, 0.0f, 0.0f, 1.0f ) ;
-                        radius = radius * 3.0f ;
-                    }
-                    return motor::gfx::primitive_render_2d::circle_t { _points[i], radius, color, col_b } ;
-                } ) ;
-
-                pr.draw_circle( 0, 10, _points[0], _point_radius * 5.0f, motor::math::vec4f_t(0.0f), motor::math::vec4f_t(0.0f, 1.0f, 0.0f, 1.0f) );
+                _size = size;
+                generate_points();
             }
+        }
+    }
 
-            // draw convex hull
-            {
-                motor::math::vec4f_t const col(1.0f, 1.0f, 0.0f, 1.0f ) ;
-                pr.draw_lines( 2, _num_segments, [&]( size_t const i )
-                {
-                    size_t const cur = i ;
-                    size_t const nxt = (i + 1) % _num_segments ;
-                    return motor::gfx::line_render_2d::line_t{ {_points[cur], _points[nxt]}, col } ;
-                } ) ;
-            }
-
-            inc += 0.01f  ;
-            inc = motor::math::fn<float_t>::mod( inc, 1.0f ) ;
-
-            {
-                motor::math::mat4f_t view = motor::math::mat4f_t::make_identity() ;
-                motor::math::mat4f_t proj = motor::math::m3d::orthographic<float_t>::create( 
-                    _dims.x(), _dims.y(), 0, 100 ) ;
-                pr.set_view_proj( view, proj ) ;
-            }
-            pr.prepare_for_rendering() ;
-        } 
-
-        //****************************************************************************************
-        virtual void_t on_first_frame( this_t::window_id_t const wid, motor::graphics::gen4::frontend_ptr_t fe,
-            motor::application::app::render_data_in_t ) noexcept
+    void_t on_device( device_data_in_t data ) noexcept override
+    {
+        if( !_mouse_inside || !data.mouse || data.mouse_over_ui )
         {
-            pr.configure( fe ) ;
+            _dragged = size_t( -1 );
+            return;
         }
 
-        virtual void_t on_render( this_t::window_id_t const wid, motor::graphics::gen4::frontend_ptr_t fe,
-            motor::application::app::render_data_in_t ) noexcept
+        mouse_t mouse( data.mouse );
+        auto const cursor = ( mouse.get_local() - point_t( 0.5f ) ) * _size;
+
+        if( mouse.is_pressed( mouse_t::button::left ) )
         {
-            // render text layer 0 to screen
+            _dragged = pick_point( cursor );
+        }
+        else if( !mouse.is_pressing( mouse_t::button::left ) )
+        {
+            _dragged = size_t( -1 );
+        }
+
+        if( _dragged == size_t( -1 ) )
+        {
+            return;
+        }
+
+        // Skip stationary input and prevent coincident points while dragging.
+        for( auto const & point : _points )
+        {
+            if( ( point - cursor ).length2() < 0.0001f )
             {
-                pr.prepare_for_rendering( fe ) ;
-                pr.render( fe, 0 ) ;
-                pr.render( fe, 1 ) ;
-                pr.render( fe, 2 ) ;
+                return;
             }
         }
 
-        //****************************************************************************************
-        bool_t on_tool( this_t::window_id_t const wid, motor::application::app::tool_data_ref_t td ) noexcept 
-        { 
-            if( _wid_tool != wid ) return false ;
+        // Motor computes the hull on a copy, so the selected index stays stable.
+        _points[ _dragged ] = cursor;
+        _hull.construct( _points );
+    }
 
-            if( ImGui::IsAnyMouseDown() ) 
-                _lock_point_mouse = false ;
+    void_t on_graphics( graphics_data_in_t ) noexcept override
+    {
+        using circle_t = motor::gfx::primitive_render_2d_t::circle_t;
+        auto const & hull = _hull.get_points();
 
-            auto uint_slider = []( char const * label, uint_t & n, int_t const min_, int_t const max_ )
+        _renderer.draw_circles( 0, 12, _points.size(), [ & ]( size_t const i )
+        {
+            float_t const t = float_t( i ) / float_t( _points.size() );
+            auto const color =
+                _index_colors ? color_t( t, t, t, 1.0f ) : color_t( 0.4f, 0.7f, 1.0f, 1.0f );
+
+            return circle_t{ _points[ i ], _radius, color, color };
+        } );
+
+        color_t const edge_color( 1.0f, 0.85f, 0.2f, 1.0f );
+
+        for( size_t i = 0; i < hull.size(); ++i )
+        {
+            auto const & next = hull[ ( i + 1 ) % hull.size() ];
+            _renderer.draw_line( 1, hull[ i ], next, edge_color );
+        }
+
+        if( !_index_colors )
+        {
+            _renderer.draw_circles( 2, 12, hull.size(), [ & ]( size_t const i )
             {
-                int_t v = (int_t)n ;
-                bool_t const changed = ImGui::SliderInt( label, &v, min_, max_ ) ;
-                n = uint_t(v ) ;
-                return changed ;
-            } ;
+                color_t const color =
+                    i == 0 ? color_t( 0.2f, 1.0f, 0.4f, 1.0f ) : color_t( 1.0f, 0.3f, 0.2f, 1.0f );
+                return circle_t{ hull[ i ], _radius * 2.0f, color, color };
+            } );
+        }
 
-            bool_t recomp = false ;
+        auto const projection =
+            motor::math::m3d::orthographic< float_t >::create( _size.x(), _size.y(), 0, 100 );
+        _renderer.set_view_proj( motor::math::mat4f_t::make_identity(), projection );
+        _renderer.prepare_for_rendering();
+    }
 
-            if( ImGui::Begin("Convex Hull") )
+    void_t on_first_frame( window_id_t const wid, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
+    {
+        if( wid == _canvas )
+        {
+            _renderer.configure( fe );
+        }
+    }
+
+    void_t on_render( window_id_t const wid, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
+    {
+        if( wid != _canvas )
+        {
+            return;
+        }
+
+        _renderer.prepare_for_rendering( fe );
+        _renderer.render( fe, 0 );
+        _renderer.render( fe, 1 );
+        _renderer.render( fe, 2 );
+    }
+
+    bool_t on_tool( window_id_t const wid, tool_data_ref_t ) noexcept override
+    {
+        if( wid == _canvas )
+        {
+            return false;
+        }
+
+        if( ImGui::Begin( "Convex hull" ) )
+        {
+            ImGui::TextUnformatted( "Drag a point in the drawing window." );
+            ImGui::Text( "%zu points on the hull", _hull.get_points().size() );
+            ImGui::Separator();
+
+            bool_t regenerate = ImGui::Checkbox( "Triangle with edge midpoint", &_triangle );
+
+            if( !_triangle )
             {
-                ImGui::Separator() ; ImGui::SameLine() ;
-                ImGui::Text("General Properties") ;
-                if( _distri == distribution::random )
-                {
-                    recomp |= uint_slider( "Number of Points", _num_points, 10, 1000 ) ;
-                    recomp |= ImGui::Checkbox( "Do sort", &_do_sort ) ;
-                }
-                else if( _distri == distribution::triangle )
-                {
-                }
-                
-
-                ImGui::Separator() ; ImGui::SameLine() ;
-                ImGui::Text("Drawing Properties") ;
-                ImGui::SliderFloat( "Point Radius", &_point_radius, 1.0f, 5.0f ) ;
-                recomp |= ImGui::SliderFloat( "Spread Points", &_spread_points, 0.1f, 0.5f ) ;
-                ImGui::Checkbox( "Use point index as color", &_draw_index_color ) ;
-
-                
-                {
-                    static int_t cur_item = 0 ;
-                    static char const * names[] = { "random", "triangle" } ;
-                    if( ImGui::ListBox( "Point Distribution", &cur_item, names, IM_ARRAYSIZE(names) ) )
-                    {
-                        _distri = distribution( cur_item ) ;
-                        recomp = true ;
-                    }
-                }
+                regenerate |= ImGui::SliderInt( "Points", &_count, 10, 1000 );
             }
 
-            _recompute_points = recomp ;
+            regenerate |= ImGui::SliderFloat( "Spread", &_spread, 0.1f, 0.5f );
 
-            ImGui::End() ;
+            if( regenerate )
+            {
+                generate_points();
+            }
 
-
-            return true ;
+            ImGui::SliderFloat( "Point radius", &_radius, 1.0f, 5.0f );
+            ImGui::Checkbox( "Color by point index", &_index_colors );
         }
 
-        //****************************************************************************************
-        virtual void_t on_shutdown( void_t ) noexcept
-        {
-        }
+        ImGui::End();
+        return true;
+    }
+};
+} // namespace
 
-    private:
-
-        motor::math::vec2f_t rand_point( uint_t const idx ) const noexcept
-        {
-            return motor::math::vec2f_t( 
-                _vn.lattice( (idx << 1) + 0 ), 
-                _vn.lattice( (idx << 1) + 1 ) ) ;
-        }
-    };
-}
-
-int main( int argc, char ** argv )
+int_t main( void_t )
 {
-    using namespace motor::core::types ;
-
-    motor::application::carrier_mtr_t carrier = motor::platform::global_t::create_carrier(
-        motor::shared( this_file::my_app() ) ) ;
-    
-    auto const ret = carrier->exec() ;
-    
-    motor::release( motor::move( carrier ) ) ;
-
-    motor::io::global::deinit() ;
-    motor::concurrent::global::deinit() ;
-    motor::log::global::deinit() ;
-    motor::memory::global::dump_to_std() ;
-
-
-    return ret ;
+    return motor::platform::global_t::create_and_exec< hull_app >();
 }
