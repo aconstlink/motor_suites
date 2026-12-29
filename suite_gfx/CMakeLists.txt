@@ -1,58 +1,48 @@
+set( visual_tests
+    00_text_renderer
+    01_00_primitive_renderer_2d
+    01_01_primitive_renderer_2d
+    02_primitive_renderer_3d
+    03_sprite_renderer
+    04_sprite_sheet
+    05_spline_rendering_3d
+    06_keyframes_3d
+    07_ppp_hdr
+    08_ppp_hdr_fxaa
+    09_pr3d_collide
+    11_ppp_ssao
+    12_ppp_dof
+    13_ppp_ssdo
+)
 
-set( tests
-    "00_text_renderer.cpp"
-    "01_00_primitive_renderer_2d.cpp"
-    "01_01_primitive_renderer_2d.cpp"
-    "02_primitive_renderer_3d.cpp"
-    "03_sprite_renderer.cpp"
-    "04_sprite_sheet.cpp"
-    "05_spline_rendering_3d.cpp"
-    "06_keyframes_3d.cpp"
-    "07_ppp_hdr.cpp"
-    "08_ppp_hdr_fxaa.cpp"
-    "09_pr3d_collide.cpp"
-    "11_ppp_ssao.cpp"
-    "12_ppp_dof.cpp"
-    "13_ppp_ssdo.cpp"
-    )
+set( tests ${visual_tests} 10_bounding_volumes )
 
-foreach( _test ${tests} )
-
-    string( LENGTH ${_test} len )
-    math( EXPR app_name_len "${len}-4")
-    string( SUBSTRING ${_test} 0 ${app_name_len} app_name )
-
-    #message( length: ${app_name_len})
-    #message( substr: ${app_name})
-
-    motor_vs_src_dir( ${_test} ) 
-
-    add_executable( ${app_name} ${_test} ) 
-    target_link_libraries( ${app_name} 
-      PRIVATE motor::io 
-      PRIVATE motor::concurrent 
-      PRIVATE motor::memory
-      PRIVATE motor::application
-      PRIVATE motor::graphics
-      PRIVATE motor::platform
-      PRIVATE motor::gfx
-      PRIVATE motor::property
-      PRIVATE motor::format )
+foreach( app_name IN LISTS tests )
+    add_executable( ${app_name} ${app_name}.cpp )
 
     set_target_properties( ${app_name} PROPERTIES FOLDER "suites/suite_gfx" )
-
-    set( data_path ${CMAKE_CURRENT_LIST_DIR} ) 
-    target_compile_definitions( ${app_name} PRIVATE -DDATAPATH="${data_path}")
-
-    install( TARGETS ${app_name} EXPORT suites-targets 
-      RUNTIME DESTINATION bin )
-
+    install( TARGETS ${app_name} EXPORT suites-targets RUNTIME DESTINATION bin )
 endforeach()
 
-add_executable( 10_bounding_volumes "10_bounding_volumes.cpp" )
+foreach( app_name IN LISTS visual_tests )
+    target_link_libraries( ${app_name} PRIVATE motor::application motor::platform motor::gfx )
+endforeach()
+
+foreach( app_name IN ITEMS 00_text_renderer 03_sprite_renderer 04_sprite_sheet 07_ppp_hdr )
+    target_link_libraries( ${app_name} PRIVATE motor::io motor::format )
+    target_compile_definitions( ${app_name} PRIVATE DATAPATH="${CMAKE_CURRENT_SOURCE_DIR}" )
+endforeach()
+
+target_sources( 03_sprite_renderer PRIVATE sprite_images.hpp )
+target_sources( 04_sprite_sheet PRIVATE sprite_images.hpp )
+
+foreach( app_name IN ITEMS 07_ppp_hdr 08_ppp_hdr_fxaa 11_ppp_ssao 12_ppp_dof 13_ppp_ssdo )
+    target_link_libraries( ${app_name} PRIVATE motor::wire )
+endforeach()
+
+target_link_libraries( 00_text_renderer PRIVATE motor::property )
+target_link_libraries( 07_ppp_hdr PRIVATE motor::property motor::concurrent motor::scene )
 target_link_libraries( 10_bounding_volumes PRIVATE motor::math motor::log motor::memory )
-set_target_properties( 10_bounding_volumes PROPERTIES FOLDER "suites/suite_gfx" )
-install( TARGETS 10_bounding_volumes EXPORT suites-targets RUNTIME DESTINATION bin )
 
 if( BUILD_TESTING )
     add_test( NAME gfx_bounding_volumes COMMAND 10_bounding_volumes )

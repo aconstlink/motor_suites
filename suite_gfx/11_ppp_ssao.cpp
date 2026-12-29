@@ -8,22 +8,24 @@
 #include <motor/graphics/object/msl_object.h>
 #include <motor/std/vector>
 #include <motor/math/utility/angle.hpp>
-#include <motor/concurrent/global.h>
-#include <motor/io/global.h>
-#include <motor/log/global.h>
 #include <motor/memory/global.h>
 
 #include <algorithm>
 #include <cmath>
 
-namespace this_file
-{
 using namespace motor::core::types;
+
+namespace
+{
 namespace gfx = motor::graphics;
 
-class my_app : public motor::application::app
+class ssao_app : public motor::application::app
 {
-    motor_this_typedefs( my_app );
+    motor_this_typedefs( ssao_app );
+
+    using frontend_t = gfx::gen4::frontend_ptr_t;
+    using backend_t = gfx::gen4::backend_t;
+    using vec3_cref_t = motor::math::vec3f_cref_t;
     using vec3_t = motor::math::vec3f_t;
     using mat4_t = motor::math::mat4f_t;
     using vec4_t = motor::math::vec4f_t;
@@ -31,11 +33,16 @@ class my_app : public motor::application::app
 
     static constexpr uint_t width = 1280;
     static constexpr uint_t height = 720;
+
     motor::gfx::hdr_postprocess_pipeline_t _pipe{ width, height };
     motor::wire::inputs_ptr_t _ssao_inputs = nullptr; // borrowed from _pipe
     gfx::geometry_object_t _mesh;
     gfx::msl_object_mtr_t _scene = nullptr;
-    size_t _cube_end = 0, _walls_end = 0, _spheres_begin = 0, _mesh_end = 0;
+
+    size_t _cube_end = 0;
+    size_t _walls_end = 0;
+    size_t _spheres_begin = 0;
+    size_t _mesh_end = 0;
     motor::gfx::generic_camera_t _camera;
 
     struct settings
@@ -48,13 +55,16 @@ class my_app : public motor::application::app
         bool_t blur = true;
         int_t blur_radius = 4;
         float_t depth_threshold = 0.15f;
+
         bool_t fxaa = true;
         bool_t walls = true;
         bool_t spheres = true;
+
         float_t radius = 0.75f;
         float_t bias = 0.05f;
         float_t strength = 2.5f;
         float_t lift = 0.0f;
+
         float_t angle = 24.0f;
         float_t elevation = 4.0f;
 
@@ -66,21 +76,15 @@ class my_app : public motor::application::app
 
     void_t on_init( void_t ) noexcept override
     {
-        motor::application::window_info_t wi;
-        wi.window_name = "11 | Screen-space ambient occlusion";
-        wi.w = width;
-        wi.h = height;
-        wi.gen = motor::application::graphics_generation::gen4_auto;
-        this_t::send_window_message( this_t::create_window( wi ),
-            []( motor::application::app::window_view & wnd )
-        {
-            wnd.send_message( motor::application::show_message( { true } ) );
-            wnd.send_message( motor::application::vsync_message_t( { true } ) );
-        } );
+        auto window = motor::application::window_info_t::create( 100, 100, int_t( width ),
+            int_t( height ), motor::application::graphics_generation::gen4_auto );
+        window.window_name = "11 | Screen-space ambient occlusion";
+        create_window( window );
 
         _camera.make_perspective_fov(
             width, height, angle_t::degree_to_radian( 43.0f ), 0.1f, 50.0f );
         this_t::init_scene();
+
         _pipe.init();
         _pipe.on_resize_window( width, height );
         _pipe.set_bloom_enabled( false );
@@ -101,9 +105,15 @@ class my_app : public motor::application::app
     void_t on_event( window_id_t const,
         motor::application::window_message_listener::state_vector_cref_t sv ) noexcept override
     {
-        if( sv.close_changed ) this->close();
+        if( sv.close_changed )
+        {
+            this->close();
+        }
+
         if( sv.resize_changed && sv.resize_msg.w && sv.resize_msg.h )
+        {
             _pipe.on_resize_window( uint_t( sv.resize_msg.w ), uint_t( sv.resize_msg.h ) );
+        }
     }
 
     struct vertex
@@ -114,12 +124,15 @@ class my_app : public motor::application::app
     static void_t box( motor::vector< vertex > & vertices, vec3_t const & lo, vec3_t const & hi,
         vec3_t const & color ) noexcept
     {
-        auto const face = [ & ](
-                              vec3_t a, vec3_t b, vec3_t c, vec3_t d, vec3_t normal, float_t light )
+        auto const face = [ &vertices, &color ]( vec3_cref_t a, vec3_cref_t b, vec3_cref_t c,
+                              vec3_cref_t d, vec3_cref_t normal, float_t const light )
         {
             for( auto const & p : { a, b, c, a, c, d } )
+            {
                 vertices.push_back( { p, normal, color * light } );
+            }
         };
+
         vec3_t const x( hi.x() - lo.x(), 0, 0 );
         vec3_t const y( 0, hi.y() - lo.y(), 0 );
         vec3_t const z( 0, 0, hi.z() - lo.z() );
@@ -132,11 +145,12 @@ class my_app : public motor::application::app
         face( lo, lo + z, hi - x, lo + y, { -1, 0, 0 }, 0.85f );
     }
 
-    static void_t sphere( motor::vector< vertex > & vertices, vec3_t const & center, float_t radius,
-        vec3_t const & color ) noexcept
+    static void_t sphere( motor::vector< vertex > & vertices, vec3_t const & center,
+        float_t const radius, vec3_t const & color ) noexcept
     {
         constexpr uint_t rings = 40, slices = 80;
-        auto const point = [ & ]( uint_t ring, uint_t slice ) -> vertex
+
+        auto const point = [ & ]( uint_t const ring, uint_t const slice ) -> vertex
         {
             float_t const phi = angle_t::degree_to_radian( 180.0f * ring / rings );
             float_t const theta = angle_t::degree_to_radian( 360.0f * slice / slices );
@@ -157,8 +171,15 @@ class my_app : public motor::application::app
                 auto const c = point( i, j % slices );
                 auto const d = point( i + 1, j % slices );
                 // Close the seam exactly and emit a single triangle at each pole.
-                if( i > 0 ) vertices.insert( vertices.end(), { a, c, d } );
-                if( i + 1 < rings ) vertices.insert( vertices.end(), { a, d, b } );
+
+                if( i > 0 )
+                {
+                    vertices.insert( vertices.end(), { a, c, d } );
+                }
+                if( i + 1 < rings )
+                {
+                    vertices.insert( vertices.end(), { a, d, b } );
+                }
                 a = c;
                 b = d;
             }
@@ -191,8 +212,12 @@ class my_app : public motor::application::app
             this_t::box(
                 vertices, { -3.5f, 0, z - 0.55f }, { -1.35f, 0.38f * ( i + 1 ), z }, stone );
         }
+
         for( float_t const x : { 0.1f, 2.4f } )
+        {
             this_t::box( vertices, { x, 0, -1.9f }, { x + 0.28f, 0.95f, -0.65f }, teal );
+        }
+
         this_t::box( vertices, { -0.15f, 0.95f, -2.0f }, { 2.93f, 1.2f, -0.55f }, teal );
         this_t::box( vertices, { 1.55f, 1.2f, -1.65f }, { 2.3f, 1.95f, -0.9f }, plaster );
 
@@ -206,12 +231,17 @@ class my_app : public motor::application::app
         _mesh_end = vertices.size();
 
         gfx::vertex_buffer_t vb;
-        for( auto attribute : { gfx::vertex_attribute::position, gfx::vertex_attribute::normal,
-                 gfx::vertex_attribute::color0 } )
+
+        for( auto const attribute : { gfx::vertex_attribute::position,
+                 gfx::vertex_attribute::normal, gfx::vertex_attribute::color0 } )
+        {
             vb.add_layout_element( attribute, gfx::type::tfloat, gfx::type_struct::vec3 );
-        vb.resize( vertices.size() ).update< vertex >( [ & ]( vertex * dst, size_t ) {
-            std::copy( vertices.begin(), vertices.end(), dst );
-        } );
+        }
+
+        vb.resize( vertices.size() )
+            .update< vertex >( [ &vertices ]( vertex * const dst, size_t const )
+        { std::copy( vertices.begin(), vertices.end(), dst ); } );
+
         _mesh = gfx::geometry_object_t(
             "ssao.geometry", gfx::primitive_type::triangles, std::move( vb ) );
 
@@ -265,23 +295,28 @@ class my_app : public motor::application::app
         _scene = motor::shared( std::move( scene ) );
     }
 
-    void_t on_graphics( motor::application::app::graphics_data_in_t ) noexcept override
+    void_t on_graphics( graphics_data_in_t ) noexcept override
     {
         float_t const a = angle_t::degree_to_radian( _settings.angle );
         _camera.look_at( { 7.0f * std::sin( a ), _settings.elevation, 7.0f * std::cos( a ) },
             { 0, 1, 0 }, { -0.5f, 0.85f, -0.3f } );
 
         _pipe.set_ssao( _settings.ssao && _settings.view != 3, _camera.get_proj_matrix() );
+
         if( _settings.view != 0 )
+        {
             _pipe.set_map_to_screen_texture_temp( _settings.view == 3
                                                       ? _pipe.borrow_hdr_fb( 0 )->name() + ".1"
                                                       : "gfx.postprocess.fb.full.hdr.3.0" );
+        }
+
         _pipe.set_fxaa_enabled( _settings.fxaa && _settings.view == 0 );
 
-        auto const set_float = [ this ]( char_cptr_t name, float_t value )
+        auto const set_float = [ this ]( char_cptr_t const name, float_t const value )
         {
             _ssao_inputs->borrow_by_cast< motor::wire::is_float_t >( name )->set_value( value );
         };
+
         set_float( "radius", _settings.radius );
         set_float( "bias", _settings.bias );
         set_float( "strength", _settings.strength );
@@ -298,55 +333,71 @@ class my_app : public motor::application::app
             ->set_value( _settings.view != 0 ? 1 : 0 );
 
         for( auto & set : _scene->borrow_variable_sets() )
+        {
             set.vs->data_variable< mat4_t >( "view" )->set( _camera.get_view_matrix() );
+        }
+
         _scene->borrow_variable_set( 0 ).vs->data_variable< float_t >( "lift" )->set(
             _settings.lift );
     }
 
-    void_t on_first_frame( window_id_t const, motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept override
+    void_t on_first_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         _pipe.init_render( fe );
         fe->configure< gfx::geometry_object_t >( &_mesh );
         fe->configure< gfx::msl_object_t >( _scene );
     }
 
-    void_t on_render( window_id_t const, motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept override
+    void_t on_render( window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         using status_t = motor::gfx::postprocess_status_t;
-        if( status_t::from_state( fe->decode( _scene ), "scene" ).state !=
-            status_t::state_type::ready )
+        auto const scene = status_t::from_state( fe->decode( _scene ), "scene" );
+        if( scene.state != status_t::state_type::ready )
+        {
             return;
+        }
 
         fe->use( _pipe.borrow_hdr_fb( 0 ) );
         fe->push( _pipe.borrow_zpre_states() );
-        gfx::gen4::backend::render_detail det;
+
+        backend_t::render_detail det;
         det.num_elems = _cube_end;
         fe->render( _scene, det );
+
         det.varset = 1;
         det.start = _settings.walls ? _cube_end : _walls_end;
         det.num_elems = ( _settings.spheres ? _mesh_end : _spheres_begin ) - det.start;
         fe->render( _scene, det );
-        fe->pop( motor::graphics::gen4::backend::pop_type::render_state );
-        fe->unuse( motor::graphics::gen4::backend::unuse_type::framebuffer );
+
+        fe->pop( backend_t::pop_type::render_state );
+        fe->unuse( backend_t::unuse_type::framebuffer );
+
         _pipe.render( fe, _settings.view != 0 );
     }
 
-    bool_t on_tool( window_id_t const, motor::application::app::tool_data_ref_t ) noexcept override
+    bool_t on_tool( window_id_t const, tool_data_ref_t ) noexcept override
     {
         ImGui::SetNextWindowPos( ImVec2( 16, 16 ), ImGuiCond_FirstUseEver );
         ImGui::SetNextWindowSize( ImVec2( 310, 0 ), ImGuiCond_FirstUseEver );
         if( ImGui::Begin( "Ambient occlusion" ) )
         {
             ImGui::PushItemWidth( -125.0f );
+
             if( ImGui::Combo(
                     "View", &_settings.view, "Composite\0Raw AO\0Blurred AO\0View normals\0" ) )
             {
-                if( _settings.view == 1 || _settings.view == 2 ) _settings.ssao = true;
+                if( _settings.view == 1 || _settings.view == 2 )
+                {
+                    _settings.ssao = true;
+                }
             }
+
             ImGui::BeginDisabled( _settings.view == 3 );
-            if( ImGui::Checkbox( "SSAO", &_settings.ssao ) && !_settings.ssao ) _settings.view = 0;
+            if( ImGui::Checkbox( "SSAO", &_settings.ssao ) && !_settings.ssao )
+            {
+                _settings.view = 0;
+            }
             ImGui::EndDisabled();
             ImGui::SameLine();
             ImGui::BeginDisabled( _settings.view != 0 );
@@ -364,7 +415,10 @@ class my_app : public motor::application::app
 
             bool_t blur = _settings.use_blur();
             ImGui::BeginDisabled( _settings.view != 0 );
-            if( ImGui::Checkbox( "Bilateral blur", &blur ) ) _settings.blur = blur;
+            if( ImGui::Checkbox( "Bilateral blur", &blur ) )
+            {
+                _settings.blur = blur;
+            }
             ImGui::EndDisabled();
             ImGui::BeginDisabled( !blur );
             ImGui::SliderInt( "Blur radius", &_settings.blur_radius, 1, 8, "%d px",
@@ -386,15 +440,18 @@ class my_app : public motor::application::app
             ImGui::SameLine();
             ImGui::Checkbox( "Spheres", &_settings.spheres );
             ImGui::SameLine();
-            if( ImGui::Button( "Reset" ) ) _settings = settings{};
+            if( ImGui::Button( "Reset" ) )
+            {
+                _settings = settings{};
+            }
             ImGui::PopItemWidth();
         }
         ImGui::End();
         return true;
     }
 
-    void_t on_last_frame( window_id_t const, motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept override
+    void_t on_last_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         fe->release< gfx::msl_object_t >( _scene );
         fe->release< gfx::geometry_object_t >( &_mesh );
@@ -408,17 +465,9 @@ class my_app : public motor::application::app
         _pipe.release();
     }
 };
-} // namespace this_file
+} // namespace
 
-int main( void )
+int_t main( void_t )
 {
-    motor::application::carrier_mtr_t carrier =
-        motor::platform::global_t::create_carrier( motor::shared( this_file::my_app() ) );
-    auto const ret = carrier->exec();
-    motor::release( motor::move( carrier ) );
-    motor::io::global::deinit();
-    motor::concurrent::global::deinit();
-    motor::log::global::deinit();
-    motor::memory::global::dump_to_std();
-    return ret;
+    return motor::platform::global_t::create_and_exec< ssao_app >();
 }

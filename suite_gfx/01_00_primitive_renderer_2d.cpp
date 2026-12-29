@@ -1,247 +1,104 @@
-
 #include <motor/platform/global.h>
 
 #include <motor/gfx/primitive/primitive_render_2d.h>
+#include <motor/math/utility/fn.hpp>
 
-#include <motor/format/global.h>
-#include <motor/format/future_items.hpp>
-#include <motor/property/property_sheet.hpp>
+using namespace motor::core::types;
 
-#include <motor/log/global.h>
-#include <motor/memory/global.h>
-#include <motor/concurrent/global.h>
-
-#include <future>
-
-namespace this_file
+namespace
 {
-    using namespace motor::core::types ;
+using point_t = motor::math::vec2f_t;
+using color_t = motor::math::vec4f_t;
 
-    class my_app : public motor::application::app
-    {
-        motor_this_typedefs( my_app ) ;
-
-        motor::gfx::primitive_render_2d_t pr ;
-
-        virtual void_t on_init( void_t ) noexcept
-        {
-            {
-                motor::application::window_info_t wi ;
-                wi.x = 100 ;
-                wi.y = 100 ;
-                wi.w = 800 ;
-                wi.h = 600 ;
-                wi.gen = motor::application::graphics_generation::gen4_auto ;
-
-                this_t::send_window_message( this_t::create_window( wi ), [&]( motor::application::app::window_view & wnd )
-                {
-                    wnd.send_message( motor::application::show_message( { true } ) ) ;
-                    wnd.send_message( motor::application::cursor_message_t( {false} ) ) ;
-                    wnd.send_message( motor::application::vsync_message_t( { true } ) ) ;
-                } ) ;
-            }
-
-            {
-                motor::application::window_info_t wi ;
-                wi.x = 400 ;
-                wi.y = 100 ;
-                wi.w = 800 ;
-                wi.h = 600 ;
-                wi.gen = motor::application::graphics_generation::gen4_gl4 ;
-
-                this_t::send_window_message( this_t::create_window( wi ), [&]( motor::application::app::window_view & wnd )
-                {
-                    wnd.send_message( motor::application::show_message( { true } ) ) ;
-                    wnd.send_message( motor::application::cursor_message_t( {false} ) ) ;
-                    wnd.send_message( motor::application::vsync_message_t( { true } ) ) ;
-                } ) ;
-            }
-
-            pr.init( "my_prim_render" ) ;
-        }
-
-        virtual void_t on_event( window_id_t const wid, 
-                motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
-        {
-            if( sv.create_changed )
-            {
-                motor::log::global_t::status("[my_app] : window created") ;
-            }
-            if( sv.close_changed )
-            {
-                motor::log::global_t::status("[my_app] : window closed") ;
-                this->close() ;
-            }
-        }
-
-        virtual void_t on_graphics( motor::application::app::graphics_data_in_t ) noexcept 
-        {
-            static float_t inc = 0.0f ;
-
-            motor::math::vec2f_t pos( -1.0f, 0.5f ) ;
-            for( size_t i=0; i<1000; ++i )
-            {
-                pr.draw_line( 0, 
-                    pos + motor::math::vec2f_t( 0.0f, -0.4f ), 
-                    pos + motor::math::vec2f_t( 0.0f, +0.4f ),
-                    motor::math::vec4f_t( 
-                        (inc + float_t(i+600)/1000.0f)/2.0f, 
-                        (inc + float_t((i+300)%1000)/1000.0f)/2.0f, 
-                        (inc + float_t((i+900)%1000)/1000.0f)/2.0f, 
-                        1.0f)) ;
-
-                pos += motor::math::vec2f_t( float_t(i) / 1000.0f, 0.0f ) ;
-            }
-
-            pos = motor::math::vec2f_t( 1.0f, -0.5f ) ;
-
-            for( size_t i=0; i<1000; ++i )
-            {
-                size_t const idx = 999 - i ;
-                pr.draw_line( 1, 
-                    pos + motor::math::vec2f_t( 0.0f, -0.4f ), 
-                    pos + motor::math::vec2f_t( 0.0f, +0.4f ),
-                    motor::math::vec4f_t( 
-                        (float_t(idx)/1000.0f), 
-                        (float_t((2*idx+300)%1000)/1000.0f), 
-                        (float_t((idx+900)%1000)/1000.0f)/2.0f, 
-                        1.0f)) ;
-
-                pos -= motor::math::vec2f_t( (float_t(i) / 1000.0f), 0.0f ) ;
-            }
-
-            // tris
-            {
-                pos = motor::math::vec2f_t( 1.0f, -0.0f ) ;
-
-                size_t const max_tris = 50 ;
-                for( size_t i=0; i<max_tris; ++i )
-                {
-                    size_t const idx = max_tris - 1 - i ;
-                    pr.draw_tri( 0, 
-                        pos + motor::math::vec2f_t( -.02f, -0.04f ), 
-                        pos + motor::math::vec2f_t( +0.02f, -0.04f ),
-                        pos + motor::math::vec2f_t( 0.0f, 0.04f ),
-                        motor::math::vec4f_t( 
-                            (inc + float_t((idx+600)%max_tris)/float_t(max_tris))/2.0f, 
-                            (inc + float_t((idx+300)%max_tris)/float_t(max_tris))/2.0f, 
-                            (inc + float_t((idx+900)%max_tris)/float_t(max_tris))/2.0f, 
-                            0.5f + (float_t(idx)/float_t(max_tris))* 0.5f )  +
-                        motor::math::vec4f_t( size_t( inc * float_t(max_tris) ) == i, 0.0f,0.0f,0.0f )
-                    )  ;
-
-                    pos -= motor::math::vec2f_t( (1.0f/float_t(max_tris))*2.0f, 0.0f ) ;
-                }
-            }
-
-            // tris
-            {
-                pos = motor::math::vec2f_t( -1.0f, -0.0f ) ;
-
-                size_t const max_tris = 50 ;
-                for( size_t i=0; i<max_tris; ++i )
-                {
-                    size_t const idx = i ;
-                    pr.draw_tri( 0, 
-                        pos + motor::math::vec2f_t( +.02f, 0.04f ), 
-                        pos + motor::math::vec2f_t( -0.02f, 0.04f ),
-                        pos + motor::math::vec2f_t( 0.0f, -0.04f ),
-                        motor::math::vec4f_t( 
-                            (inc + float_t((idx+600)%max_tris)/float_t(max_tris))/2.0f, 
-                            (inc + float_t((idx+300)%max_tris)/float_t(max_tris))/2.0f, 
-                            (inc + float_t((idx+900)%max_tris)/float_t(max_tris))/2.0f, 
-                            0.5f + float_t(idx)/float_t(max_tris) * 0.5f )  +
-                        motor::math::vec4f_t( size_t( inc * float_t(max_tris) ) == idx, 0.0f,0.0f,0.0f )
-                    ) ;
-
-                    pos += motor::math::vec2f_t( (1.0f/float_t(max_tris))*2.0f, 0.0f ) ;
-                }
-            }
-
-            // rects
-            {
-                pos = motor::math::vec2f_t( -1.0f, 0.1f ) ;
-
-                size_t const max_tris = 40 ;
-                for( size_t i=0; i<max_tris; ++i )
-                {
-                    size_t const idx = i ;
-                    pr.draw_rect( 0, 
-                        pos + motor::math::vec2f_t( -.02f, -0.04f ), 
-                        pos + motor::math::vec2f_t( -.02f, +0.04f ),
-                        pos + motor::math::vec2f_t( +.02f, +0.04f ),
-                        pos + motor::math::vec2f_t( +.02f, -0.04f ),
-                        motor::math::vec4f_t( 0.5f,0.5f,0.5f,
-                            0.5f + float_t(idx)/float_t(max_tris) * 0.5f )  +
-                        motor::math::vec4f_t( size_t( inc * float_t(max_tris) ) == idx, 0.0f,0.0f,0.0f ),
-                        motor::math::vec4f_t( 0.5f,1.0f,0.5f,1.0f)
-                    ) ;
-
-                    pos += motor::math::vec2f_t( (1.0f/float_t(max_tris))*2.0f, 0.0f ) ;
-                }
-            }
-
-            // circles
-            {
-                pos = motor::math::vec2f_t( 1.0f, -0.1f ) ;
-
-                size_t const max_tris = 50 ;
-                for( size_t i=0; i<max_tris; ++i )
-                {
-                    size_t const idx = max_tris - 1 - i ;
-                    pr.draw_circle( 1, 20, pos, float_t(0.04f),
-                        motor::math::vec4f_t( 
-                            0.5f,0.5f,0.5f,
-                            0.5f + (float_t(idx)/float_t(max_tris))* 0.5f )  +
-                        motor::math::vec4f_t( size_t( inc * float_t(max_tris) ) == i, 0.0f,0.0f,0.0f ),
-                        motor::math::vec4f_t( 0.5f,0.5f,1.0f,1.0f)
-                    )  ;
-
-                    pos -= motor::math::vec2f_t( (1.0f/float_t(max_tris))*2.0f, 0.0f ) ;
-                }
-            }
-
-            inc += 0.01f  ;
-            inc = motor::math::fn<float_t>::mod( inc, 1.0f ) ;
-
-            pr.prepare_for_rendering() ;
-        } 
-
-        virtual void_t on_first_frame( this_t::window_id_t const wid, motor::graphics::gen4::frontend_ptr_t fe,
-            motor::application::app::render_data_in_t ) noexcept
-        {
-            pr.configure( fe ) ;
-        }
-
-        virtual void_t on_render( this_t::window_id_t const wid, motor::graphics::gen4::frontend_ptr_t fe,
-            motor::application::app::render_data_in_t ) noexcept
-        {
-            // render text layer 0 to screen
-            {
-                pr.prepare_for_rendering( fe ) ;
-                pr.render( fe, 0 ) ;
-                pr.render( fe, 1 ) ;
-            }
-        }
-    };
+float_t column( size_t const i, size_t const count )
+{
+    return -1.0f + 2.0f * ( float_t( i ) + 0.5f ) / float_t( count );
 }
 
-int main( int argc, char ** argv )
+class single_primitives : public motor::application::app
 {
-    using namespace motor::core::types ;
+    motor::gfx::primitive_render_2d_t _renderer;
+    float_t _phase = 0.0f;
 
-    motor::application::carrier_mtr_t carrier = motor::platform::global_t::create_carrier(
-        motor::shared( this_file::my_app() ) ) ;
-    
-    auto const ret = carrier->exec() ;
-    
-    motor::release( motor::move( carrier ) ) ;
+    void_t on_init( void_t ) noexcept override
+    {
+        auto window = motor::application::window_info_t::create(
+            100, 100, 800, 600, motor::application::graphics_generation::gen4_auto );
+        window.window_name = "2D primitives - single draws";
+        create_window( window );
 
-    motor::io::global::deinit() ;
-    motor::concurrent::global::deinit() ;
-    motor::log::global::deinit() ;
-    motor::memory::global::dump_to_std() ;
+        _renderer.init( "single_primitives" );
+    }
 
+    void_t on_event( window_id_t const,
+        motor::application::window_message_listener::state_vector_cref_t events ) noexcept override
+    {
+        if( events.close_changed )
+        {
+            close();
+        }
+    }
 
-    return ret ;
+    void_t on_graphics( graphics_data_in_t data ) noexcept override
+    {
+        _phase = motor::math::fn< float_t >::mod( _phase + data.sec_dt * 0.5f, 1.0f );
+
+        size_t const lines = 1000;
+        size_t const shapes = 40;
+        size_t const active = size_t( _phase * float_t( shapes ) );
+
+        for( size_t i = 0; i < lines; ++i )
+        {
+            float_t const x = column( i, lines );
+            float_t const t = float_t( i ) / float_t( lines );
+
+            _renderer.draw_line(
+                0, point_t( x, 0.25f ), point_t( x, 0.9f ), color_t( t, _phase, 1.0f - t, 1.0f ) );
+            _renderer.draw_line( 0, point_t( x, -0.25f ), point_t( x, -0.9f ),
+                color_t( 1.0f - t, t, _phase, 1.0f ) );
+        }
+
+        // A single rectangle or circle uses two layers for its fill and outline.
+        for( size_t i = 0; i < shapes; ++i )
+        {
+            float_t const x = column( i, shapes );
+            float_t const alpha = 0.5f + 0.5f * float_t( i ) / float_t( shapes );
+            color_t const fill = i == active ? color_t( 1.0f, 0.3f, 0.2f, 1.0f )
+                                             : color_t( 0.65f, 0.65f, 0.65f, alpha );
+
+            _renderer.draw_tri( 0, point_t( x - 0.02f, -0.04f ), point_t( x + 0.02f, -0.04f ),
+                point_t( x, 0.04f ), fill );
+
+            _renderer.draw_rect( 0, point_t( x - 0.02f, 0.10f ), point_t( x - 0.02f, 0.18f ),
+                point_t( x + 0.02f, 0.18f ), point_t( x + 0.02f, 0.10f ), fill,
+                color_t( 0.5f, 1.0f, 0.5f, 1.0f ) );
+
+            _renderer.draw_circle(
+                1, 20, point_t( x, -0.14f ), 0.022f, fill, color_t( 0.5f, 0.5f, 1.0f, 1.0f ) );
+        }
+
+        _renderer.prepare_for_rendering();
+    }
+
+    void_t on_first_frame( window_id_t const, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
+    {
+        _renderer.configure( fe );
+    }
+
+    void_t on_render( window_id_t const, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
+    {
+        _renderer.prepare_for_rendering( fe );
+        _renderer.render( fe, 0 );
+        _renderer.render( fe, 1 );
+        _renderer.render( fe, 2 );
+        _renderer.render( fe, 3 );
+    }
+};
+} // namespace
+
+int_t main( void_t )
+{
+    return motor::platform::global_t::create_and_exec< single_primitives >();
 }

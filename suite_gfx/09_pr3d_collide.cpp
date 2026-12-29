@@ -1,566 +1,324 @@
-
 #include <motor/platform/global.h>
 
-#include <motor/gfx/primitive/primitive_render_3d.h>
 #include <motor/gfx/camera/generic_camera.h>
-
-#include <motor/format/global.h>
-#include <motor/format/future_items.hpp>
-#include <motor/property/property_sheet.hpp>
+#include <motor/gfx/primitive/primitive_render_3d.h>
+#include <motor/math/utility/angle.hpp>
 
 #include <motor/collide/3d/aabb.hpp>
 #include <motor/collide/3d/obb.hpp>
 #include <motor/collide/3d/sphere.hpp>
 #include <motor/collide/3d/transform.hpp>
 #include <motor/collide/3d/hit_test.hpp>
-
-#include <motor/math/primitive/3d/ray.hpp>
 #include <motor/math/primitive/3d/frustum.hpp>
+#include <motor/math/primitive/3d/ray.hpp>
 
-#include <motor/math/utility/angle.hpp>
-#include <motor/math/utility/fn.hpp>
-#include <motor/math/interpolation/interpolate.hpp>
+#include <cmath>
 
-#include <motor/log/global.h>
-#include <motor/memory/global.h>
-#include <motor/concurrent/global.h>
-#include <motor/profiling/global.h>
-
-#include <future>
-
-namespace this_file
-{
 using namespace motor::core::types;
 
-class my_app : public motor::application::app
+namespace
 {
-    motor_this_typedefs( my_app );
+using vec3_t = motor::math::vec3f_t;
+using color_t = motor::math::vec4f_t;
+using hit_test_t = motor::collide::c3d::hit_test< float_t >;
+using hit_t = motor::collide::hit_test_type;
 
-    motor::graphics::state_object_t rs;
+color_t hit_color( hit_t const hit )
+{
+    return hit == hit_t::outside ? color_t( 0.2f, 0.9f, 0.55f, 1.0f )
+                                 : color_t( 1.0f, 0.25f, 0.15f, 1.0f );
+}
 
-    motor::gfx::primitive_render_3d_t pr;
-    motor::gfx::generic_camera_t camera;
+class collision_app : public motor::application::app
+{
+    motor::graphics::state_object_t _state{ "root_render_states" };
+    motor::gfx::primitive_render_3d_t _renderer;
+    motor::gfx::generic_camera_t _camera;
 
-    enum camera_view_id : size_t
-    {
-        normal,
-        above,
-        num_camera_views
-    };
-
-    bool_t _camera_views[ num_camera_views ] = { true, false };
-
-    enum test_id : size_t
+    enum test_id : int_t
     {
         volumes,
-        volume_point,
-        volume_ray,
-        volume_frustum,
-        num_tests
+        point_test,
+        ray_test,
+        frustum_test
     };
 
-    bool_t _show_tests[ num_tests ] = { false, false, false, true };
-
+    int_t _test = frustum_test;
+    int_t _view = 0;
     bool_t _ortho = false;
+    float_t _speed = 1.0f;
+    float_t _angle = 0.0f;
+    float_t _aspect = 1.0f;
 
-    float_t _base_speed = 1.0f;
-    size_t _contacts = 0;
+    motor::collide::aabb3f_t _box{ vec3_t( 50.0f, 0.0f, 0.0f ), 20.0f };
+    motor::collide::sphere3f_t _sphere{ vec3_t( 0.0f, 0.0f, -50.0f ), 20.0f };
 
-    virtual void_t on_init( void_t ) noexcept
+    void_t update_projection( void_t )
     {
+        if( _ortho )
         {
-            motor::application::window_info_t wi;
-            wi.x = 400;
-            wi.y = 100;
-            wi.w = 800;
-            wi.h = 600;
-            wi.gen = motor::application::graphics_generation::gen4_gl4;
+            _camera.make_orthographic( 260.0f * _aspect, 260.0f, 1.0f, 1000.0f );
+        }
+        else
+        {
+            _camera.make_perspective_fov( _aspect, 1.0f,
+                motor::math::angle< float_t >::degree_to_radian( 45.0f ), 1.0f, 1000.0f );
+        }
+    }
 
-            this_t::send_window_message( this_t::create_window( wi ),
-                [ & ]( motor::application::app::window_view & wnd )
-            {
-                wnd.send_message( motor::application::show_message( { true } ) );
-                wnd.send_message( motor::application::cursor_message_t( { true } ) );
-                wnd.send_message( motor::application::vsync_message_t( { true } ) );
-            } );
+    void_t on_init( void_t ) noexcept override
+    {
+        auto window = motor::application::window_info_t::create(
+            100, 100, 800, 600, motor::application::graphics_generation::gen4_auto );
+        window.window_name = "Bounding volumes and intersections";
+        create_window( window );
+
+        _renderer.init( "collide" );
+        _aspect = float_t( window.w ) / float_t( window.h );
+        update_projection();
+
+        motor::graphics::render_state_sets_t state;
+        state.depth_s.do_change = true;
+        state.depth_s.ss.do_activate = true;
+        state.depth_s.ss.do_depth_write = true;
+
+        state.clear_s.do_change = true;
+        state.clear_s.ss.do_activate = true;
+        state.clear_s.ss.do_color_clear = true;
+        state.clear_s.ss.do_depth_clear = true;
+        state.clear_s.ss.clear_color = color_t( 0.035f, 0.04f, 0.055f, 1.0f );
+        _state.add_render_state_set( state );
+    }
+
+    void_t on_event( window_id_t const,
+        motor::application::window_message_listener::state_vector_cref_t events ) noexcept override
+    {
+        if( events.close_changed )
+        {
+            close();
         }
 
-        {
-            motor::application::window_info_t wi;
-            wi.x = 400 + 800;
-            wi.y = 100;
-            wi.w = 800;
-            wi.h = 600;
-            wi.gen = motor::application::graphics_generation::gen4_auto;
+        auto const & size = events.resize_msg;
 
-            this_t::send_window_message( this_t::create_window( wi ),
-                [ & ]( motor::application::app::window_view & wnd )
-            {
-                wnd.send_message( motor::application::show_message( { true } ) );
-                wnd.send_message( motor::application::cursor_message_t( { true } ) );
-                wnd.send_message( motor::application::vsync_message_t( { true } ) );
-            } );
+        if( events.resize_changed && size.resize && size.w && size.h )
+        {
+            _aspect = float_t( size.w ) / float_t( size.h );
+            update_projection();
         }
+    }
 
-        pr.init( "my_prim_render" );
+    motor::collide::obb3f_t rotating_box( motor::math::vec3f_cref_t center ) const
+    {
+        auto const yaw = motor::math::quat4f_t( _angle, vec3_t::up );
+        auto const pitch = motor::math::quat4f_t( _angle, vec3_t::right );
 
+        return motor::collide::obb3f_t( center, vec3_t( 10.0f ), ( yaw * pitch ).to_matrix() );
+    }
+
+    vec3_t moving_point( void_t ) const
+    {
+        auto const rotation = motor::math::quat4f_t( _angle, vec3_t::up );
+        return rotation * vec3_t( 0.0f, std::sin( _angle * 5.0f ), 50.0f );
+    }
+
+    motor::math::frustum3f_t make_frustum( motor::math::vec3f_cref_t origin ) const
+    {
+        motor::gfx::generic_camera_t camera;
+        camera.set_dims( 40.0f, 30.0f, 10.0f, 85.0f );
+
+        if( _ortho )
         {
-            camera.set_dims( 800.0f, 600.0f, 1.0f, 1000.0f );
+            camera.orthographic();
+        }
+        else
+        {
             camera.perspective_fov( motor::math::angle< float_t >::degree_to_radian( 45.0f ) );
         }
 
+        camera.look_at( origin, vec3_t::up, moving_point() );
+        return motor::math::frustum3f_t( camera.get_view_matrix(), camera.get_proj_matrix() );
+    }
+
+    void_t draw_volumes( void_t )
+    {
+        motor::collide::sphere3f_t const sphere( vec3_t( 0.0f, 10.0f, 0.0f ), 12.0f );
+        _renderer.draw_wire_sphere(
+            sphere.get_center(), sphere.get_radius(), color_t( 0.95f, 0.45f, 0.75f, 1.0f ), 48 );
+
+        // Compare the max/min and center/radius constructors.
+        vec3_t const center( -42.0f, 10.0f, -32.0f );
+        motor::collide::aabb3f_t const left( center + vec3_t( 10.0f ), center - vec3_t( 10.0f ) );
+        motor::collide::aabb3f_t const right( vec3_t( 42.0f, 10.0f, -32.0f ), 10.0f );
+
+        _renderer.draw_wire_cube( left.points(), color_t( 1.0f, 0.48f, 0.32f, 1.0f ) );
+        _renderer.draw_wire_cube( right.points(), color_t( 1.0f, 0.78f, 0.28f, 1.0f ) );
+
+        auto const obb = rotating_box( vec3_t( -48.0f, 10.0f, 36.0f ) );
+        _renderer.draw_wire_cube( obb.points(), color_t( 0.2f, 0.85f, 0.7f, 1.0f ) );
+
+        // Transform a local box and show its enclosing world-space AABB.
+        motor::collide::aabb3f_t const local( vec3_t( 0.0f ), 10.0f );
+        motor::math::m3d::trafof_t const transform( vec3_t( 1.0f, 1.0f, 2.0f ),
+            vec3_t( 0.0f, _angle, 0.0f ), vec3_t( 36.0f, 10.0f, 36.0f ) );
+
+        auto const world = motor::collide::transform3f_t::from_aabb( local, transform );
+        auto const bounds = motor::collide::transform_bounds3f_t::to_aabb( world );
+
+        _renderer.draw_wire_cube( world.points(), color_t( 0.3f, 0.65f, 1.0f, 1.0f ) );
+        _renderer.draw_wire_cube( bounds.points(), color_t( 1.0f ) );
+
+        auto const frustum = make_frustum( vec3_t( 0.0f, -50.0f, 0.0f ) );
+        _renderer.draw_frustum( frustum, color_t( 0.65f, 0.7f, 0.75f, 1.0f ) );
+    }
+
+    void_t draw_marker( motor::math::vec3f_cref_t location )
+    {
+        auto const rotation = _camera.get_transformation().get_rotation_matrix();
+        color_t const color( 1.0f, 0.8f, 0.1f, 1.0f );
+        _renderer.draw_circle( rotation, location, 1.5f, color, color, 16 );
+    }
+
+    void_t draw_point_test( void_t )
+    {
+        auto const point = moving_point();
+        auto const obb = rotating_box( vec3_t( -50.0f, 0.0f, 0.0f ) );
+
+        auto const box_hit = hit_test_t::hit_test_box_point( _box, point );
+        auto const sphere_hit = hit_test_t::hit_test_sphere_point( _sphere, point );
+        auto const obb_hit = hit_test_t::hit_test_obb_point( obb, point );
+
+        _renderer.draw_wire_cube( _box.points(), hit_color( box_hit ) );
+        _renderer.draw_wire_sphere(
+            _sphere.get_center(), _sphere.get_radius(), hit_color( sphere_hit ), 48 );
+        _renderer.draw_wire_cube( obb.points(), hit_color( obb_hit ) );
+        draw_marker( point );
+    }
+
+    void_t draw_ray_test( void_t )
+    {
+        auto const rotation = motor::math::quat4f_t( _angle, vec3_t::up );
+        auto const direction = rotation * vec3_t( 0.0f, 0.05f * std::sin( _angle * 6.0f ), 1.0f );
+        motor::math::ray3f_t const ray( vec3_t( 0.0f ), direction );
+
+        _renderer.draw_line( ray.get_origin(), ray.point_at( 100.0f ), color_t( 1.0f ) );
+
+        float_t hit = 0.0f;
+        auto const box_hit = hit_test_t::hit_test_box_ray( _box, ray, hit );
+        _renderer.draw_wire_cube( _box.points(), hit_color( box_hit ) );
+
+        if( box_hit != hit_t::outside )
         {
-            motor::graphics::state_object_t so =
-                motor::graphics::state_object_t( "root_render_states" );
+            draw_marker( ray.point_at( hit ) );
+        }
 
-            {
-                motor::graphics::render_state_sets_t rss;
-                rss.depth_s.do_change = true;
-                rss.depth_s.ss.do_activate = true;
-                rss.depth_s.ss.do_depth_write = true;
-                rss.polygon_s.do_change = true;
-                rss.polygon_s.ss.do_activate = true;
-                rss.polygon_s.ss.ff = motor::graphics::front_face::clock_wise;
-                rss.polygon_s.ss.cm = motor::graphics::cull_mode::back;
-                rss.clear_s.do_change = true;
-                rss.clear_s.ss.clear_color = motor::math::vec4f_t( 0.035f, 0.04f, 0.045f, 1.0f );
-                rss.clear_s.ss.do_activate = true;
-                rss.clear_s.ss.do_color_clear = true;
-                rss.clear_s.ss.do_depth_clear = true;
-                rss.view_s.do_change = false;
-                rss.view_s.ss.do_activate = false;
-                rss.view_s.ss.vp = motor::math::vec4ui_t( 0, 0, 500, 500 );
-                so.add_render_state_set( rss );
-            }
+        auto const sphere_hit = hit_test_t::hit_test_sphere_ray( _sphere, ray, hit );
+        _renderer.draw_wire_sphere(
+            _sphere.get_center(), _sphere.get_radius(), hit_color( sphere_hit ), 48 );
 
-            rs = std::move( so );
+        if( sphere_hit != hit_t::outside )
+        {
+            draw_marker( ray.point_at( hit ) );
+        }
+
+        auto const obb = rotating_box( vec3_t( -50.0f, 0.0f, 0.0f ) );
+        auto const obb_hit = hit_test_t::hit_test_obb_ray( obb, ray, hit );
+        _renderer.draw_wire_cube( obb.points(), hit_color( obb_hit ) );
+
+        if( obb_hit != hit_t::outside )
+        {
+            draw_marker( ray.point_at( hit ) );
         }
     }
 
-    virtual void_t on_event( window_id_t const wid,
-        motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
+    void_t draw_frustum_test( void_t )
     {
-        if( sv.create_changed )
-        {
-            motor::log::global_t::status( "[my_app] : window created" );
-        }
-        if( sv.close_changed )
-        {
-            motor::log::global_t::status( "[my_app] : window closed" );
-            this->close();
-        }
-        if( sv.resize_changed )
-        {
-            float_t const w = float_t( sv.resize_msg.w );
-            float_t const h = float_t( sv.resize_msg.h );
-            camera.set_sensor_dims( w, h );
-            camera.perspective_fov();
-        }
+        auto const frustum = make_frustum( vec3_t( 0.0f ) );
+        auto const hit = hit_test_t::hit_test_frustum_aabb( frustum, _box );
+
+        _renderer.draw_frustum( frustum, color_t( 1.0f ) );
+        _renderer.draw_wire_cube( _box.points(), hit_color( hit ) );
     }
 
-    virtual void_t on_graphics( motor::application::app::graphics_data_in_t gd ) noexcept
+    void_t on_graphics( graphics_data_in_t data ) noexcept override
     {
-        static float_t t = 0.0f;
-        t += ( 1.0f * gd.sec_dt ) * _base_speed;
-        if( t > 2.0f * motor::math::constants< float_t >::pi() ) t = 0.0f;
+        _angle =
+            std::fmod( _angle + data.sec_dt * _speed, motor::math::constants< float_t >::pix2() );
 
-        if( _camera_views[ camera_view_id::normal ] )
+        if( _view == 0 )
         {
-
-            camera.look_at( motor::math::vec3f_t( 80.0f, 105.0f, 170.0f ),
-                motor::math::vec3f_t( 0.0f, 1.0f, 0.0f ),
-                motor::math::vec3f_t( 0.0f, 10.0f, 0.0f ) );
+            _camera.look_at(
+                vec3_t( 80.0f, 105.0f, 170.0f ), vec3_t::up, vec3_t( 0.0f, 10.0f, 0.0f ) );
         }
-        else if( _camera_views[ camera_view_id::above ] )
+        else
         {
-
-            camera.look_at( motor::math::vec3f_t( 0.0f, 200.0f, 0.0f ),
-                motor::math::vec3f_t( 0.0f, 1.0f, 0.0f ),
-                motor::math::vec3f_t( 0.0f, 0.0f, 0.0f ) );
+            _camera.look_at(
+                vec3_t( 0.0f, 200.0f, 0.0f ), vec3_t( 0.0f, 0.0f, 1.0f ), vec3_t( 0.0f ) );
         }
 
-        if( _show_tests[ test_id::volumes ] )
+        switch( _test )
         {
-
-            // Keep the boxes apart, leaving room for the sphere in the center.
-            motor::math::vec3f_t const back_left( -42.0f, 10.0f, -32.0f );
-            motor::math::vec3f_t const back_right( 42.0f, 10.0f, -32.0f );
-            motor::math::vec3f_t const front_left( -48.0f, 10.0f, 36.0f );
-            motor::math::vec3f_t const front_right( 36.0f, 10.0f, 36.0f );
-
-            {
-                motor::collide::c3d::sphere< float_t > const sphere(
-                    motor::math::vec3f_t( 0.0f, 10.0f, 0.0f ), 12.0f );
-                pr.draw_wire_sphere( sphere.get_center(), sphere.get_radius(),
-                    motor::math::vec4f_t( 0.95f, 0.45f, 0.75f, 1.0f ), 48 );
-            }
-
-            {
-                motor::collide::aabb3f_t aabb( back_left + motor::math::vec3f_t( 10.0f ),
-                    back_left - motor::math::vec3f_t( 10.0f ) );
-                pr.draw_wire_cube(
-                    aabb.points(), motor::math::vec4f_t( 1.0f, 0.48f, 0.32f, 1.0f ) );
-            }
-
-            {
-                motor::collide::aabb3f_t aabb( back_right, 10.0f );
-                pr.draw_wire_cube(
-                    aabb.points(), motor::math::vec4f_t( 1.0f, 0.78f, 0.28f, 1.0f ) );
-            }
-
-            {
-                auto const orientation = ( motor::math::quat4f_t( t, motor::math::vec3f_t::up ) *
-                                           motor::math::quat4f_t( t, motor::math::vec3f_t::right ) )
-                                             .to_matrix();
-                motor::collide::obb3f_t obb(
-                    front_left, motor::math::vec3f_t( 10.0f, 10.0f, 10.0f ), orientation );
-                pr.draw_wire_cube( obb.points(), motor::math::vec4f_t( 0.2f, 0.85f, 0.7f, 1.0f ) );
-            }
-
-            {
-                motor::math::m3d::trafof_t trafo( motor::math::vec3f_t( 1.0f, 1.0f, 4.0f ),
-                    motor::math::vec3f_t( 0.0f, 0.0f, 0.0f ),
-                    motor::math::vec3f_t( 20.0f, -30.0f, 0.0f ) );
-
-                trafo.rotate_by_quaternion_fl(
-                    motor::math::quat4f_t( t, motor::math::vec3f_t::up ) );
-
-                motor::collide::aabb3f_t aabb( front_right, -10.0f );
-                auto const obb =
-                    motor::collide::c3d::transform< float_t >::from_aabb( aabb, trafo );
-
-                auto const aabb2 = motor::collide::c3d::transform_bounds< float_t >::to_aabb( obb );
-
-                pr.draw_wire_cube( obb.points(), motor::math::vec4f_t( 0.3f, 0.65f, 1.0f, 1.0f ) );
-                pr.draw_wire_cube(
-                    aabb2.points(), motor::math::vec4f_t( 0.9f, 0.93f, 0.97f, 1.0f ) );
-            }
-
-            // frustum
-            {
-                motor::math::vec3f_t o( 0.0f, -50.0f, 50.0f );
-                auto const p = motor::math::quat4f_t( t, motor::math::vec3f_t::up ) *
-                               motor::math::vec3f_t( 0.0f, 1.0f * std::sin( t * 5.0f ), 50.0f );
-
-                motor::gfx::generic_camera_t cam;
-
-                cam.set_dims( 40.0f, 30.0f, 10.0f, 150.0f );
-                if( _ortho )
-                    cam.orthographic();
-                else
-                    cam.perspective_fov( motor::math::angle< float_t >::degree_to_radian( 45.0f ) );
-                cam.look_at( o, motor::math::vec3f_t::up, p - o );
-
-                motor::math::frustum3f_t f( cam.get_view_matrix(), cam.get_proj_matrix() );
-
-                pr.draw_frustum( f, motor::math::vec4f_t( 0.9f, 0.93f, 0.97f, 1.0f ) );
-            }
-        }
-        else if( _show_tests[ test_id::volume_point ] )
-        {
-            auto const p = motor::math::quat4f_t( t, motor::math::vec3f_t::up ) *
-                           motor::math::vec3f_t( 0.0f, 1.0f * std::sin( t * 5.0f ), 50.0f );
-
-            {
-                pr.draw_circle( camera.get_camera_matrix(), p, 1.0f,
-                    motor::math::vec4f_t( 1.0f, 0.0f, 0.0f, 1.0f ), motor::math::vec4f_t(), 10 );
-            }
-
-            // aabb/point
-            {
-                motor::collide::aabb3f_t const aabb(
-                    motor::math::vec3f_t( 50.0f, 0.0f, 0.0f ), 20.0 );
-
-                motor::math::vec4f_t color( 0.0f, 1.0f, 0.0, 1.0f );
-                auto const ht =
-                    motor::collide::c3d::hit_test< float_t >::hit_test_box_point( aabb, p );
-                if( ht != motor::collide::hit_test_type::outside )
-                    color = motor::math::vec4f_t( 1.0f, 0.0f, 0.0, 1.0f );
-
-                pr.draw_wire_cube( aabb.points(), color );
-            }
-
-            // sphere/point
-            {
-                motor::collide::sphere3f_t s( motor::math::vec3f_t( 0.0f, 0.0f, -50.0f ), 20.0f );
-                motor::math::vec4f_t color( 0.0f, 1.0f, 0.0, 1.0f );
-
-                auto ht = motor::collide::c3d::hit_test< float_t >::hit_test_sphere_point( s, p );
-                if( ht != motor::collide::hit_test_type::outside )
-                    color = motor::math::vec4f_t( 1.0f, 0.0f, 0.0, 1.0f );
-
-                pr.draw_wire_sphere( s.get_center(), s.get_radius(), color, 50 );
-            }
-
-            // obb/point
-            {
-                auto const orientation = ( motor::math::quat4f_t( t, motor::math::vec3f_t::up ) *
-                                           motor::math::quat4f_t( t, motor::math::vec3f_t::right ) )
-                                             .to_matrix();
-
-                motor::collide::obb3f_t const obb( motor::math::vec3f_t( -50.0f, 0.0f, 0.0f ),
-                    motor::math::vec3f_t( 10.0f, 10.0f, 10.0f ), orientation );
-
-                motor::math::vec4f_t color( 0.0f, 1.0f, 0.0, 1.0f );
-
-                auto ht = motor::collide::c3d::hit_test< float_t >::hit_test_obb_point( obb, p );
-                if( ht != motor::collide::hit_test_type::outside )
-                {
-                    color = motor::math::vec4f_t( 1.0f, 0.0f, 0.0, 1.0f );
-
-                    // first contact
-                    if( ++_contacts == 1 ) _base_speed *= 0.5f;
-                }
-                else
-                {
-                    // last contact
-                    if( _contacts != 0 ) _base_speed *= 2.0f;
-
-                    _contacts = 0;
-                }
-
-                pr.draw_wire_cube( obb.points(), color );
-            }
-        }
-        else if( _show_tests[ test_id::volume_ray ] )
-        {
-            auto const dir = motor::math::quat4f_t( t, motor::math::vec3f_t::up ) *
-                             motor::math::vec3f_t( 0.0f, 0.05f * std::sin( t * 6.0f ), 1.0f );
-
-            motor::math::m3d::ray< float_t > r( motor::math::vec3f_t(), dir );
-
-            {
-                pr.draw_line( r.get_origin(), r.point_at( 100.0f ),
-                    motor::math::vec4f_t( 1.0f, 0.0f, 0.0f, 1.0f ) );
-            }
-
-            // aabb/ray
-            {
-                motor::collide::aabb3f_t const aabb(
-                    motor::math::vec3f_t( 50.0f, 0.0f, 0.0f ), 20.0 );
-
-                motor::math::vec4f_t color( 0.0f, 1.0f, 0.0, 1.0f );
-
-                float_t hit = 0.0f;
-                auto const ht =
-                    motor::collide::c3d::hit_test< float_t >::hit_test_box_ray( aabb, r, hit );
-                if( ht != motor::collide::hit_test_type::outside )
-                    color = motor::math::vec4f_t( 1.0f, 0.0f, 0.0, 1.0f );
-
-                pr.draw_wire_cube( aabb.points(), color );
-
-                pr.draw_circle( camera.get_camera_matrix(), r.point_at( hit ), 1.0f,
-                    motor::math::vec4f_t( 1.0f, 0.0f, 0.0f, 1.0f ), motor::math::vec4f_t(), 10 );
-            }
-
-            // sphere/ray
-            {
-                motor::collide::sphere3f_t s( motor::math::vec3f_t( 0.0f, 0.0f, -50.0f ), 20.0f );
-                motor::math::vec4f_t color( 0.0f, 1.0f, 0.0, 1.0f );
-                float_t hit = 0.0f;
-                auto ht =
-                    motor::collide::c3d::hit_test< float_t >::hit_test_sphere_ray( s, r, hit );
-                if( ht != motor::collide::hit_test_type::outside )
-                    color = motor::math::vec4f_t( 1.0f, 0.0f, 0.0, 1.0f );
-
-                pr.draw_wire_sphere( s.get_center(), s.get_radius(), color, 50 );
-                pr.draw_circle( camera.get_camera_matrix(), r.point_at( hit ), 1.0f,
-                    motor::math::vec4f_t( 1.0f, 0.0f, 0.0f, 1.0f ), motor::math::vec4f_t(), 10 );
-            }
-
-            // obb/ray
-            {
-                auto const orientation = ( motor::math::quat4f_t( t, motor::math::vec3f_t::up ) *
-                                           motor::math::quat4f_t( t, motor::math::vec3f_t::right ) )
-                                             .to_matrix();
-
-                motor::collide::obb3f_t const obb( motor::math::vec3f_t( -50.0f, 0.0f, 0.0f ),
-                    motor::math::vec3f_t( 10.0f, 10.0f, 10.0f ), orientation );
-
-                motor::math::vec4f_t color( 0.0f, 1.0f, 0.0, 1.0f );
-
-                float_t hit = 0.0f;
-                auto ht = motor::collide::c3d::hit_test< float_t >::hit_test_obb_ray( obb, r, hit );
-                if( ht != motor::collide::hit_test_type::outside )
-                {
-                    color = motor::math::vec4f_t( 1.0f, 0.0f, 0.0, 1.0f );
-
-                    // first contact
-                    if( ++_contacts == 1 ) _base_speed *= 0.5f;
-                }
-                else
-                {
-                    // last contact
-                    if( _contacts != 0 ) _base_speed *= 2.0f;
-
-                    _contacts = 0;
-                }
-
-                pr.draw_wire_cube( obb.points(), color );
-                pr.draw_circle( camera.get_camera_matrix(), r.point_at( hit ), 1.0f,
-                    motor::math::vec4f_t( 1.0f, 0.0f, 0.0f, 1.0f ), motor::math::vec4f_t(), 10 );
-            }
-        }
-        else if( _show_tests[ test_id::volume_frustum ] )
-        {
-            motor::math::frustum3f_t f ;
-
-            // frustum
-            {
-                motor::math::vec3f_t o( 0.0f, 0.0f, 0.0f );
-                auto const p = motor::math::quat4f_t( t, motor::math::vec3f_t::up ) *
-                               motor::math::vec3f_t( 0.0f, 1.0f * std::sin( t * 5.0f ), 50.0f );
-
-                motor::gfx::generic_camera_t cam;
-
-                cam.set_dims( 40.0f, 30.0f, 10.0f, 150.0f );
-                if( _ortho )
-                    cam.orthographic();
-                else
-                    cam.perspective_fov( motor::math::angle< float_t >::degree_to_radian( 45.0f ) );
-                cam.look_at( o, motor::math::vec3f_t::up, p - o );
-
-                f = motor::math::frustum3f_t( cam.get_view_matrix(), cam.get_proj_matrix() );
-
-                pr.draw_frustum( f, motor::math::vec4f_t( 0.9f, 0.93f, 0.97f, 1.0f ) );
-            }
-
-            // aabb/frustum
-            {
-                motor::collide::aabb3f_t const aabb(
-                    motor::math::vec3f_t( 50.0f, 0.0f, 0.0f ), 20.0 );
-
-                motor::math::vec4f_t color( 0.0f, 1.0f, 0.0, 1.0f );
-
-                auto const ht =
-                    motor::collide::c3d::hit_test< float_t >::hit_test_frustum_aabb( f, aabb );
-                if( ht != motor::collide::hit_test_type::outside )
-                    color = motor::math::vec4f_t( 1.0f, 0.0f, 0.0, 1.0f );
-
-                pr.draw_wire_cube( aabb.points(), color );
-            }
+        case volumes:
+            draw_volumes();
+            break;
+        case point_test:
+            draw_point_test();
+            break;
+        case ray_test:
+            draw_ray_test();
+            break;
+        case frustum_test:
+            draw_frustum_test();
+            break;
         }
 
-        pr.set_view_proj( camera.mat_view(), camera.mat_proj() );
-
-        pr.prepare_for_rendering();
+        _renderer.set_view_proj( _camera.mat_view(), _camera.mat_proj() );
+        _renderer.prepare_for_rendering();
     }
 
-    virtual void_t on_first_frame( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
+    void_t on_first_frame( window_id_t const, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
     {
-        fe->configure< motor::graphics::state_object_t >( &rs );
-        pr.configure( fe );
+        fe->configure< motor::graphics::state_object_t >( &_state );
+        _renderer.configure( fe );
     }
 
-    virtual void_t on_render( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
+    void_t on_render( window_id_t const, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
     {
-        // render text layer 0 to screen
-        {
-            pr.prepare_for_rendering( fe );
-            fe->push( &rs );
-            pr.render( fe );
-            fe->pop( motor::graphics::gen4::backend::pop_type::render_state );
-        }
+        _renderer.prepare_for_rendering( fe );
+
+        fe->push( &_state );
+        _renderer.render( fe );
+        fe->pop( motor::graphics::gen4::backend::pop_type::render_state );
     }
 
-    virtual bool_t on_tool(
-        this_t::window_id_t const wid, motor::application::app::tool_data_ref_t ) noexcept
+    bool_t on_tool( window_id_t const, tool_data_ref_t ) noexcept override
     {
-        if( wid != 0 ) return false;
+        static char_cptr_t const tests[] = {
+            "Volumes", "Point / volume", "Ray / volume", "Frustum / volume" };
+        static char_cptr_t const views[] = { "Normal", "Above" };
 
-        if( ImGui::Begin( "Properties" ) )
+        if( ImGui::Begin( "Intersections" ) )
         {
-            ImGui::SliderFloat( "Base Speed", &_base_speed, 0.0f, 2.0f );
-
+            ImGui::Combo( "Test", &_test, tests, IM_ARRAYSIZE( tests ) );
+            ImGui::SliderFloat( "Speed", &_speed, 0.0f, 2.0f );
             ImGui::Separator();
+
+            ImGui::Combo( "Camera", &_view, views, IM_ARRAYSIZE( views ) );
 
             if( ImGui::Checkbox( "Orthographic", &_ortho ) )
             {
-                if( _ortho )
-                {
-                    auto const d = camera.get_dims();
-                    camera.orthographic( 0.5f );
-                    camera.set_sensor_dims( d.x(), d.y() );
-                }
-                else
-                    camera.perspective_fov(
-                        motor::math::angle< float_t >::degree_to_radian( 45.0f ) );
-            }
-            ImGui::Separator();
-
-            // Choose one test and keep its array entry active.
-            {
-                char const * const test_names[ num_tests ] = { "Volumes",
-                    "Point/Volume Intersection", "Ray/Volume Intersection",
-                    "Frustum/Volume Intersection" };
-
-                int_t selected_test = 0;
-                for( size_t i = 0; i < num_tests; ++i )
-                {
-                    if( _show_tests[ i ] )
-                    {
-                        selected_test = int_t( i );
-                        break;
-                    }
-                }
-
-                if( ImGui::Combo( "Test", &selected_test, test_names, int_t( num_tests ) ) )
-                {
-                    for( size_t i = 0; i < num_tests; ++i )
-                        _show_tests[ i ] = i == size_t( selected_test );
-                }
-            }
-
-            ImGui::Separator();
-
-            {
-                char const * const camera_names[ num_camera_views ] = { "Normal", "Above" };
-
-                int_t selected_camera = 0;
-                for( size_t i = 0; i < num_camera_views; ++i )
-                {
-                    if( _camera_views[ i ] )
-                    {
-                        selected_camera = int_t( i );
-                        break;
-                    }
-                }
-
-                if( ImGui::Combo(
-                        "Camera", &selected_camera, camera_names, int_t( num_camera_views ) ) )
-                {
-                    for( size_t i = 0; i < num_camera_views; ++i )
-                        _camera_views[ i ] = i == size_t( selected_camera );
-                }
+                update_projection();
             }
         }
-        ImGui::End();
 
+        ImGui::End();
         return true;
     }
 };
-} // namespace this_file
+} // namespace
 
-int main( int argc, char ** argv )
+int_t main( void_t )
 {
-    using namespace motor::core::types;
-
-    motor::application::carrier_mtr_t carrier =
-        motor::platform::global_t::create_carrier( motor::shared( this_file::my_app() ) );
-
-    auto const ret = carrier->exec();
-
-    motor::release( motor::move( carrier ) );
-
-    motor::io::global::deinit();
-    motor::concurrent::global::deinit();
-    motor::log::global::deinit();
-    motor::profiling::global::deinit();
-    motor::memory::global::dump_to_std();
-
-    return ret;
+    return motor::platform::global_t::create_and_exec< collision_app >();
 }

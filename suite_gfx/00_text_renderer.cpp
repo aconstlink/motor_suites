@@ -1,188 +1,127 @@
-
 #include <motor/platform/global.h>
 
-#include <motor/gfx/font/text_render_2d.h>
 #include <motor/format/global.h>
-#include <motor/format/future_items.hpp>
+#include <motor/gfx/font/text_render_2d.h>
+#include <motor/io/database.h>
 #include <motor/property/property_sheet.hpp>
 
-#include <motor/log/global.h>
-#include <motor/memory/global.h>
-#include <motor/concurrent/global.h>
+#include <cstdio>
 
-#include <future>
+using namespace motor::core::types;
 
-namespace this_file
+namespace
 {
-    using namespace motor::core::types ;
+using point_t = motor::math::vec2f_t;
+using color_t = motor::math::vec4f_t;
 
-    class my_app : public motor::application::app
+class text_app : public motor::application::app
+{
+    motor::gfx::text_render_2d_t _renderer;
+    bool_t _ready = false;
+    uint_t _frame = 0;
+
+    bool_t load_fonts( void_t )
     {
-        motor_this_typedefs( my_app ) ;
+        motor::io::database_t db( DATAPATH, "working", "data" );
+        auto * modules = motor::format::global::register_default_modules(
+            motor::shared( motor::format::module_registry_t() ) );
 
-        motor::io::database db = motor::io::database( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
-        motor::gfx::text_render_2d_t tr ;
+        // LCD Solid is face 0. Mitimasu is face 1 in the same atlas.
+        motor::vector< motor::io::location_t > const extra_fonts = {
+            motor::io::location_t( "fonts.mitimasu.mitimasu.ttf" ) };
 
-        //***************************************************************************************************
-        virtual void_t on_init( void_t ) noexcept
+        auto settings = motor::shared( motor::property::property_sheet_t() );
+        settings->set_value( "additional_locations", extra_fonts );
+        settings->set_value< size_t >( "atlas_width", 128 );
+        settings->set_value< size_t >( "atlas_height", 512 );
+        settings->set_value< size_t >( "point_size", 90 );
+
+        motor::io::location_t const font( "fonts.LCD_Solid.ttf" );
+        auto * item = modules->import_from( font, &db, motor::move( settings ) ).get();
+        auto * atlas = dynamic_cast< motor::format::glyph_atlas_item_ptr_t >( item );
+        bool_t const loaded = atlas && atlas->obj;
+
+        if( loaded )
         {
-            {
-                motor::application::window_info_t wi ;
-                wi.x = 100 ;
-                wi.y = 100 ;
-                wi.w = 800 ;
-                wi.h = 600 ;
-                wi.gen = motor::application::graphics_generation::gen4_auto ;
-
-                this_t::send_window_message( this_t::create_window( wi ), [&]( motor::application::app::window_view & wnd )
-                {
-                    wnd.send_message( motor::application::show_message( { true } ) ) ;
-                    wnd.send_message( motor::application::cursor_message_t( {false} ) ) ;
-                    wnd.send_message( motor::application::vsync_message_t( { true } ) ) ;
-                } ) ;
-            }
-
-            {
-                motor::application::window_info_t wi ;
-                wi.x = 100 ;
-                wi.y = 100 ;
-                wi.w = 800 ;
-                wi.h = 600 ;
-                wi.gen = motor::application::graphics_generation::gen4_auto ;
-
-                this_t::send_window_message( this_t::create_window( wi ), [&]( motor::application::app::window_view & wnd )
-                {
-                    wnd.send_message( motor::application::show_message( { true } ) ) ;
-                    wnd.send_message( motor::application::cursor_message_t( {false} ) ) ;
-                    wnd.send_message( motor::application::vsync_message_t( { true } ) ) ;
-                } ) ;
-            }
-
-            // import fonts and create text render
-            {
-                motor::property::property_sheet_mtr_t ps = motor::shared( motor::property::property_sheet_t() ) ;
-
-                {
-                    motor::font::code_points_t pts ;
-                    for( uint32_t i = 33; i <= 126; ++i ) pts.emplace_back( i ) ;
-                    for( uint32_t i : {uint32_t( 0x00003041 )} ) pts.emplace_back( i ) ;
-                    ps->set_value< motor::font::code_points_t >( "code_points", pts ) ;
-                }
-
-                {
-                    motor::vector< motor::io::location_t > locations = 
-                    {
-                        motor::io::location_t("fonts.mitimasu.ttf"),
-                        //motor::io::location_t("")
-                    } ;
-                    ps->set_value( "additional_locations", locations ) ;
-                }
-
-                {
-                    ps->set_value<size_t>( "atlas_width", 128 ) ;
-                    ps->set_value<size_t>( "atlas_height", 512 ) ;
-                    ps->set_value<size_t>( "point_size", 90 ) ;
-                }
-
-                motor::format::module_registry_mtr_t mod_reg = motor::format::global::register_default_modules( 
-                    motor::shared( motor::format::module_registry_t() ) ) ;
-
-                auto fitem = mod_reg->import_from( motor::io::location_t( "fonts.LCD_Solid.ttf" ), &db, motor::move( ps ) ) ;
-
-                if( auto * ii = dynamic_cast<motor::format::glyph_atlas_item_mtr_t>( fitem.get() ); ii != nullptr )
-                {
-                    tr.init( "my_text_render", motor::move( ii->obj ) ) ;
-                    motor::release( motor::move( ii ) ) ;
-                }
-                else
-                {
-                    motor::release( motor::move( ii ) ) ;
-                    std::exit( 1 ) ;
-                }
-
-                motor::release( motor::move( mod_reg ) ) ;
-            }
+            _renderer.init( "text", motor::move( atlas->obj ), 2 );
         }
 
-        //***************************************************************************************************
-        virtual void_t on_event( window_id_t const wid, 
-                motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
+        motor::format::release( motor::move( item ) );
+        motor::release( motor::move( modules ) );
+        return loaded;
+    }
+
+    void_t on_init( void_t ) noexcept override
+    {
+        _ready = load_fonts();
+
+        if( !_ready )
         {
-            if( sv.create_changed )
-            {
-                motor::log::global_t::status("[my_app] : window created") ;
-            }
-            if( sv.close_changed )
-            {
-                motor::log::global_t::status("[my_app] : window closed") ;
-                this->close() ;
-            }
+            std::fprintf( stderr, "Could not load the LCD Solid and Mitimasu fonts.\n" );
+            close();
+            return;
         }
 
-        //***************************************************************************************************
-        virtual void_t on_graphics( motor::application::app::graphics_data_in_t ) noexcept 
+        auto window = motor::application::window_info_t::create(
+            100, 100, 800, 600, motor::application::graphics_generation::gen4_auto );
+        window.window_name = "2D text renderer";
+        create_window( window );
+    }
+
+    void_t on_event( window_id_t const,
+        motor::application::window_message_listener::state_vector_cref_t events ) noexcept override
+    {
+        if( events.close_changed )
         {
-            {
-                tr.draw_text( 0, 0, 10, motor::math::vec2f_t(0.0f, -0.60f), 
-                    motor::math::vec4f_t(1.0f), "Hello World Group 0!" ) ;
+            close();
+        }
+    }
 
-                tr.draw_text( 1, 1, 25, motor::math::vec2f_t(0.0f, -0.7f), 
-                    motor::math::vec4f_t(1.0f), "Hello World Group 1!" ) ;
-
-                static uint_t number = 0 ;
-                ++number ;
-                tr.draw_text( 0, 1, 120, motor::math::vec2f_t(0.0f, -0.5f), 
-                    motor::math::vec4f_t(1.0f), motor::to_string(number) ) ;
-            }
-
-            for( size_t i=0; i<10; ++i )
-            {
-                float_t const yoff = 0.08f * float_t(i) ;
-                size_t const pt = 25 - i * 2 ;
-                tr.draw_text( 0, 0, pt, motor::math::vec2f_t(-0.8f, 0.40f-yoff), 
-                    motor::math::vec4f_t(1.0f), "Hello World! This is changing point ("+
-                    motor::to_string(pt) +") size." ) ;
-            }
-
-            tr.prepare_for_rendering() ;
-        } 
-
-        //***************************************************************************************************
-        virtual void_t on_first_frame( this_t::window_id_t const wid, motor::graphics::gen4::frontend_ptr_t fe,
-            motor::application::app::render_data_in_t ) noexcept
+    void_t on_graphics( graphics_data_in_t ) noexcept override
+    {
+        if( !_ready )
         {
-            tr.configure( fe ) ;
+            return;
         }
 
-        virtual void_t on_render( this_t::window_id_t const wid, motor::graphics::gen4::frontend_ptr_t fe,
-            motor::application::app::render_data_in_t ) noexcept
-        {
-            // prepare and render layer 0 and 1
-            {
-                tr.prepare_for_rendering(fe) ;
-                tr.render( fe, 0 ) ;
-                tr.render( fe, 1 ) ;
-            }
-        }
-    };
-}
+        color_t const white( 1.0f );
 
-int main( int argc, char ** argv )
+        // Text groups are rendered independently of the selected font.
+        _renderer.draw_text( 0, 0, 10, point_t( 0.0f, -0.60f ), white, "Hello World Group 0!" );
+        _renderer.draw_text( 1, 1, 25, point_t( 0.0f, -0.70f ), white, "Hello World Group 1!" );
+        _renderer.draw_text(
+            0, 1, 120, point_t( 0.0f, -0.50f ), white, motor::to_string( ++_frame ) );
+
+        for( size_t i = 0; i < 10; ++i )
+        {
+            size_t const size = 25 - i * 2;
+            float_t const y = 0.40f - 0.08f * float_t( i );
+            auto const text =
+                "Hello World! This is changing point (" + motor::to_string( size ) + ") size.";
+
+            _renderer.draw_text( 0, 0, size, point_t( -0.8f, y ), white, text );
+        }
+
+        _renderer.prepare_for_rendering();
+    }
+
+    void_t on_first_frame( window_id_t const, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
+    {
+        _renderer.configure( fe );
+    }
+
+    void_t on_render( window_id_t const, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
+    {
+        _renderer.prepare_for_rendering( fe );
+        _renderer.render( fe, 0 );
+        _renderer.render( fe, 1 );
+    }
+};
+} // namespace
+
+int_t main( void_t )
 {
-    using namespace motor::core::types ;
-
-    motor::application::carrier_mtr_t carrier = motor::platform::global_t::create_carrier(
-        motor::shared( this_file::my_app() ) ) ;
-    
-    auto const ret = carrier->exec() ;
-    
-    motor::release( motor::move( carrier ) ) ;
-
-    motor::io::global::deinit() ;
-    motor::concurrent::global::deinit() ;
-    motor::log::global::deinit() ;
-    motor::memory::global::dump_to_std() ;
-
-
-    return ret ;
+    return motor::platform::global_t::create_and_exec< text_app >();
 }

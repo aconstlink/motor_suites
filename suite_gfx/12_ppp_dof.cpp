@@ -8,20 +8,19 @@
 #include <motor/math/utility/angle.hpp>
 #include <motor/math/utility/constants.hpp>
 #include <motor/math/utility/fn.hpp>
-#include <motor/concurrent/global.h>
-#include <motor/io/global.h>
-#include <motor/log/global.h>
-#include <motor/memory/global.h>
+#include <motor/std/vector>
 
 #include <cmath>
 
-namespace this_file
-{
 using namespace motor::core::types;
 
-class my_app : public motor::application::app
+namespace
 {
-    motor_this_typedefs( my_app );
+
+class dof_app : public motor::application::app
+{
+    motor_this_typedefs( dof_app );
+
     using vec3_t = motor::math::vec3f_t;
     using vec4_t = motor::math::vec4f_t;
     using frontend_t = motor::graphics::gen4::frontend_ptr_t;
@@ -46,6 +45,7 @@ class my_app : public motor::application::app
         vec3_t position;
         vec3_t color;
     };
+
     motor::vector< glint_source > _glint_sources;
     int_t _glint_width = 0;
     int_t _glint_height = 0;
@@ -100,12 +100,24 @@ class my_app : public motor::application::app
 
     void_t update_focus( float_t const seconds ) noexcept
     {
-        if( !_settings.dof ) return;
+        if( !_settings.dof )
+        {
+            return;
+        }
+
         if( _focus.progress >= 1.0f )
         {
-            if( !_settings.auto_cycle ) return;
+            if( !_settings.auto_cycle )
+            {
+                return;
+            }
+
             _focus.held += seconds;
-            if( _focus.held < _settings.hold_seconds ) return;
+            if( _focus.held < _settings.hold_seconds )
+            {
+                return;
+            }
+
             this_t::next_focus();
         }
 
@@ -169,14 +181,18 @@ class my_app : public motor::application::app
     {
         if( _glint_width == _settings.glint_width && _glint_height == _settings.glint_height &&
             _constant_energy == _settings.constant_energy )
+        {
             return;
+        }
 
         _glint_width = _settings.glint_width;
         _glint_height = _settings.glint_height;
         _constant_energy = _settings.constant_energy;
+
         float_t const w = float_t( _glint_width );
         float_t const h = float_t( _glint_height );
         float_t const gain = _constant_energy ? 9.0f / ( w * h ) : 1.0f;
+
         for( auto const & source : _glint_sources )
         {
             this_t::light_point(
@@ -301,26 +317,21 @@ class my_app : public motor::application::app
 
     void_t on_init( void_t ) noexcept override
     {
-        motor::application::window_info_t wi;
-        wi.window_name = "12 | Depth of field";
-        wi.w = width;
-        wi.h = height;
-        wi.gen = motor::application::graphics_generation::gen4_auto;
-        this_t::send_window_message( this_t::create_window( wi ),
-            []( motor::application::app::window_view & wnd )
-        {
-            wnd.send_message( motor::application::show_message( { true } ) );
-            wnd.send_message( motor::application::vsync_message_t( { true } ) );
-        } );
+        auto window = motor::application::window_info_t::create( 100, 100, int_t( width ),
+            int_t( height ), motor::application::graphics_generation::gen4_auto );
+        window.window_name = "12 | Depth of field";
+        create_window( window );
 
         _camera.make_perspective_fov(
             width, height, motor::math::angle< float_t >::degree_to_radian( 43.0f ), 0.1f, 50.0f );
         _camera.look_at( { 0, 0, 0 }, { 0, 1, 0 }, { 0, 0, -1 } );
+
         this_t::init_scene();
 
         _pipe.init();
         _pipe.on_resize_window( width, height );
         _inputs = _pipe.inputs().at( "dof" );
+
         _pipe.borrow_zpre_states()->access_render_state( 0,
             []( motor::graphics::render_state_sets_ref_t ss )
         {
@@ -333,14 +344,18 @@ class my_app : public motor::application::app
     void_t on_event( window_id_t const,
         motor::application::window_message_listener::state_vector_cref_t sv ) noexcept override
     {
-        if( sv.close_changed ) this->close();
+        if( sv.close_changed )
+        {
+            this->close();
+        }
+
         if( sv.resize_changed && sv.resize_msg.w && sv.resize_msg.h )
         {
             _pipe.on_resize_window( uint_t( sv.resize_msg.w ), uint_t( sv.resize_msg.h ) );
         }
     }
 
-    void_t on_graphics( motor::application::app::graphics_data_in_t gd ) noexcept override
+    void_t on_graphics( graphics_data_in_t gd ) noexcept override
     {
         this_t::update_focus( gd.sec_dt );
         this_t::update_glints();
@@ -360,8 +375,8 @@ class my_app : public motor::application::app
             ->set_value( _settings.bokeh_shape );
     }
 
-    void_t on_first_frame( window_id_t const, frontend_t const fe,
-        motor::application::app::render_data_in_t ) noexcept override
+    void_t on_first_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         _pipe.init_render( fe );
         _scene.configure( fe );
@@ -370,8 +385,7 @@ class my_app : public motor::application::app
         _upload_glints = false;
     }
 
-    void_t on_render( window_id_t const, frontend_t const fe,
-        motor::application::app::render_data_in_t ) noexcept override
+    void_t on_render( window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         if( _upload_glints )
         {
@@ -391,10 +405,11 @@ class my_app : public motor::application::app
         _pipe.render( fe );
     }
 
-    bool_t on_tool( window_id_t const, motor::application::app::tool_data_ref_t ) noexcept override
+    bool_t on_tool( window_id_t const, tool_data_ref_t ) noexcept override
     {
         ImGui::SetNextWindowPos( ImVec2( 16, 16 ), ImGuiCond_FirstUseEver );
         ImGui::SetNextWindowSize( ImVec2( 320, 0 ), ImGuiCond_Once );
+
         if( ImGui::Begin( "Depth of field" ) )
         {
             ImGui::Checkbox( "DOF", &_settings.dof );
@@ -407,11 +422,20 @@ class my_app : public motor::application::app
             ImGui::Separator();
 
             ImGui::BeginDisabled( !_settings.dof );
-            if( ImGui::Button( "Near  4" ) ) this_t::focus_on( near_target );
+            if( ImGui::Button( "Near  4" ) )
+            {
+                this_t::focus_on( near_target );
+            }
             ImGui::SameLine();
-            if( ImGui::Button( "Middle  8" ) ) this_t::focus_on( middle_target );
+            if( ImGui::Button( "Middle  8" ) )
+            {
+                this_t::focus_on( middle_target );
+            }
             ImGui::SameLine();
-            if( ImGui::Button( "Far  16" ) ) this_t::focus_on( far_target );
+            if( ImGui::Button( "Far  16" ) )
+            {
+                this_t::focus_on( far_target );
+            }
             ImGui::SameLine();
             if( ImGui::Checkbox( "Auto cycle", &_settings.auto_cycle ) )
             {
@@ -450,6 +474,7 @@ class my_app : public motor::application::app
         ImGui::SetNextWindowPos( ImVec2( ImGui::GetIO().DisplaySize.x - 16.0f, 16.0f ),
             ImGuiCond_FirstUseEver, ImVec2( 1.0f, 0.0f ) );
         ImGui::SetNextWindowSize( ImVec2( 230, 0 ), ImGuiCond_Once );
+
         if( ImGui::Begin( "Chrome reflections" ) )
         {
             ImGui::BeginDisabled( !_settings.highlights );
@@ -492,8 +517,8 @@ class my_app : public motor::application::app
         return true;
     }
 
-    void_t on_last_frame( window_id_t const, frontend_t const fe,
-        motor::application::app::render_data_in_t ) noexcept override
+    void_t on_last_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         _pipe.release_render( fe );
     }
@@ -507,17 +532,9 @@ class my_app : public motor::application::app
         _pipe.release();
     }
 };
-} // namespace this_file
+} // namespace
 
-int main( void )
+int_t main( void_t )
 {
-    motor::application::carrier_mtr_t carrier =
-        motor::platform::global_t::create_carrier( motor::shared( this_file::my_app() ) );
-    auto const ret = carrier->exec();
-    motor::memory::release_ptr( carrier );
-    motor::io::global::deinit();
-    motor::concurrent::global::deinit();
-    motor::log::global::deinit();
-    motor::memory::global::dump_to_std();
-    return ret;
+    return motor::platform::global_t::create_and_exec< dof_app >();
 }

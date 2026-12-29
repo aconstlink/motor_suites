@@ -8,22 +8,21 @@
 #include <motor/graphics/object/msl_object.h>
 #include <motor/std/vector>
 #include <motor/math/utility/angle.hpp>
-#include <motor/concurrent/global.h>
-#include <motor/io/global.h>
-#include <motor/log/global.h>
 #include <motor/memory/global.h>
 
 #include <algorithm>
 #include <cmath>
 
-namespace this_file
-{
 using namespace motor::core::types;
+
+namespace
+{
 namespace gfx = motor::graphics;
 
-class my_app : public motor::application::app
+class ssdo_app : public motor::application::app
 {
-    motor_this_typedefs( my_app );
+    motor_this_typedefs( ssdo_app );
+
     using vec3_t = motor::math::vec3f_t;
     using vec3_cref_t = motor::math::vec3f_cref_t;
     using frontend_t = gfx::gen4::frontend_ptr_t;
@@ -87,29 +86,25 @@ class my_app : public motor::application::app
         float_t angle = 0.0f;
         float_t eye_height = half_room;
     } _settings;
+
     float_t _phase = 0.0f;
 
     void_t on_init( void_t ) noexcept override
     {
-        motor::application::window_info_t wi;
-        wi.window_name = "13 | Cornell box | Screen-space directional occlusion";
-        wi.w = width;
-        wi.h = height;
-        wi.gen = motor::application::graphics_generation::gen4_auto;
-        this_t::send_window_message( this_t::create_window( wi ),
-            []( motor::application::app::window_view & wnd )
-        {
-            wnd.send_message( motor::application::show_message( { true } ) );
-            wnd.send_message( motor::application::vsync_message_t( { true } ) );
-        } );
+        auto window = motor::application::window_info_t::create( 100, 100, int_t( width ),
+            int_t( height ), motor::application::graphics_generation::gen4_auto );
+        window.window_name = "13 | Cornell box | Screen-space directional occlusion";
+        create_window( window );
 
         _camera.make_perspective_fov(
             width, height, angle_t::degree_to_radian( 49.0f ), 0.1f, 50.0f );
         this_t::init_scene();
+
         _pipe.init();
         _pipe.on_resize_window( width, height );
         _pipe.set_bloom_enabled( false );
         _pipe.set_map_to_screen_texture_temp( "gfx.postprocess.fb.full.hdr.3.0" );
+
         auto const inputs = _pipe.inputs();
         _ssao_inputs = inputs.at( "ssao" );
         _ssdo_inputs = inputs.at( "ssdo" );
@@ -129,7 +124,11 @@ class my_app : public motor::application::app
     void_t on_event( window_id_t const,
         motor::application::window_message_listener::state_vector_cref_t sv ) noexcept override
     {
-        if( sv.close_changed ) this->close();
+        if( sv.close_changed )
+        {
+            this->close();
+        }
+
         if( sv.resize_changed && sv.resize_msg.w && sv.resize_msg.h )
         {
             _pipe.on_resize_window( uint_t( sv.resize_msg.w ), uint_t( sv.resize_msg.h ) );
@@ -150,6 +149,7 @@ class my_app : public motor::application::app
         vec3_t const b = center + u - v;
         vec3_t const c = center + u + v;
         vec3_t const d = center - u + v;
+
         for( auto const & p : { a, b, c, a, c, d } )
         {
             vertices.push_back( { p, normal, vec4_t( color, wall ? 1.0f : 0.0f ) } );
@@ -206,6 +206,7 @@ class my_app : public motor::application::app
             gfx::vertex_attribute::normal, gfx::type::tfloat, gfx::type_struct::vec3 );
         vb.add_layout_element(
             gfx::vertex_attribute::color0, gfx::type::tfloat, gfx::type_struct::vec4 );
+
         vb.resize( vertices.size() ).update< vertex >( [ & ]( vertex * const dst, size_t const ) {
             std::copy( vertices.begin(), vertices.end(), dst );
         } );
@@ -348,8 +349,11 @@ class my_app : public motor::application::app
 
     int_t debug_view( void_t ) const noexcept
     {
-        if( _settings.mode == 0 ) return 0;
-        if( _settings.mode == 1 && _settings.view == 2 ) return 0;
+        if( _settings.mode == 0 || ( _settings.mode == 1 && _settings.view == 2 ) )
+        {
+            return 0;
+        }
+
         return _settings.view;
     }
 
@@ -362,8 +366,10 @@ class my_app : public motor::application::app
 
     void_t update_occlusion( void_t ) noexcept
     {
+        int_t const view = this_t::debug_view();
         auto const & projection = _camera.get_proj_matrix();
-        _pipe.set_fxaa_enabled( _settings.fxaa && this_t::debug_view() == 0 );
+        _pipe.set_fxaa_enabled( _settings.fxaa && view == 0 );
+
         if( _settings.mode == 0 )
         {
             _pipe.set_ssao( false, projection );
@@ -373,9 +379,13 @@ class my_app : public motor::application::app
 
         // Selecting either effect automatically replaces the other.
         if( _settings.mode == 1 )
+        {
             _pipe.set_ssao( true, projection );
+        }
         else
+        {
             _pipe.set_ssdo( true, projection );
+        }
 
         // Keep the search and filter controls identical across both methods.
         auto * const inputs = _settings.mode == 1 ? _ssao_inputs : _ssdo_inputs;
@@ -384,6 +394,7 @@ class my_app : public motor::application::app
             inputs->borrow_by_cast< motor::wire::is_float_t >( name )->set_value( value );
         };
         using int_slot_t = motor::wire::input_slot< int_t >;
+
         set( "radius", _settings.radius );
         set( "bias", _settings.bias );
         set( "strength", _settings.strength );
@@ -394,19 +405,20 @@ class my_app : public motor::application::app
         if( _settings.mode == 1 )
         {
             inputs->borrow_by_cast< int_slot_t >( "normal_guided" )->set_value( 1 );
-            inputs->borrow_by_cast< int_slot_t >( "ao_only" )->set_value( this_t::debug_view() );
+            inputs->borrow_by_cast< int_slot_t >( "ao_only" )->set_value( view );
             return;
         }
 
         set( "directionality", _settings.directionality );
         set( "bounce", _settings.enable_bounce ? _settings.bounce : 0.0f );
-        inputs->borrow_by_cast< int_slot_t >( "debug_view" )->set_value( this_t::debug_view() );
+        inputs->borrow_by_cast< int_slot_t >( "debug_view" )->set_value( view );
+
         using direction_slot_t = motor::wire::input_slot< vec3_t >;
         inputs->borrow_by_cast< direction_slot_t >( "light_direction" )
             ->set_value( this_t::light_direction() );
     }
 
-    void_t on_graphics( motor::application::app::graphics_data_in_t gd ) noexcept override
+    void_t on_graphics( graphics_data_in_t gd ) noexcept override
     {
         if( _settings.animate )
         {
@@ -426,33 +438,37 @@ class my_app : public motor::application::app
         this_t::update_occlusion();
     }
 
-    void_t on_first_frame( window_id_t const, frontend_t const fe,
-        motor::application::app::render_data_in_t ) noexcept override
+    void_t on_first_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         _pipe.init_render( fe );
         fe->configure< gfx::geometry_object_t >( &_mesh );
         fe->configure< gfx::msl_object_t >( _scene );
     }
 
-    void_t on_render( window_id_t const, frontend_t const fe,
-        motor::application::app::render_data_in_t ) noexcept override
+    void_t on_render( window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         using status_t = motor::gfx::postprocess_status_t;
         auto const scene = status_t::from_state( fe->decode( _scene ), "scene" );
-        if( scene.state != status_t::state_type::ready ) return;
+        if( scene.state != status_t::state_type::ready )
+        {
+            return;
+        }
 
         fe->use( _pipe.borrow_hdr_fb( 0 ) );
         fe->push( _pipe.borrow_zpre_states() );
         fe->render( _scene, backend_t::render_detail{} );
         fe->pop( backend_t::pop_type::render_state );
         fe->unuse( backend_t::unuse_type::framebuffer );
+
         _pipe.render( fe, this_t::debug_view() != 0 );
     }
 
-    bool_t on_tool( window_id_t const, motor::application::app::tool_data_ref_t ) noexcept override
+    bool_t on_tool( window_id_t const, tool_data_ref_t ) noexcept override
     {
         ImGui::SetNextWindowPos( ImVec2( 32, 32 ), ImGuiCond_FirstUseEver );
         ImGui::SetNextWindowSize( ImVec2( 324, 0 ), ImGuiCond_Once );
+
         if( ImGui::Begin( "Cornell box" ) )
         {
             ImGui::PushItemWidth( -124.0f );
@@ -536,8 +552,8 @@ class my_app : public motor::application::app
         return true;
     }
 
-    void_t on_last_frame( window_id_t const, frontend_t const fe,
-        motor::application::app::render_data_in_t ) noexcept override
+    void_t on_last_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         fe->release< gfx::msl_object_t >( _scene );
         fe->release< gfx::geometry_object_t >( &_mesh );
@@ -552,17 +568,9 @@ class my_app : public motor::application::app
         _pipe.release();
     }
 };
-} // namespace this_file
+} // namespace
 
-int main( void )
+int_t main( void_t )
 {
-    motor::application::carrier_mtr_t carrier =
-        motor::platform::global_t::create_carrier( motor::shared( this_file::my_app() ) );
-    auto const ret = carrier->exec();
-    motor::release( motor::move( carrier ) );
-    motor::io::global::deinit();
-    motor::concurrent::global::deinit();
-    motor::log::global::deinit();
-    motor::memory::global::dump_to_std();
-    return ret;
+    return motor::platform::global_t::create_and_exec< ssdo_app >();
 }

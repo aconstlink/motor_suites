@@ -5,22 +5,23 @@
 #include <motor/gfx/postprocess/fxaa_stage.hpp>
 #include <motor/graphics/object/framebuffer_object.h>
 #include <motor/graphics/object/state_object.h>
-#include <motor/concurrent/global.h>
-#include <motor/io/global.h>
-#include <motor/log/global.h>
 #include <motor/memory/global.h>
+#include <motor/math/utility/angle.hpp>
+
 #include <cmath>
 
-namespace this_file
-{
 using namespace motor::core::types;
+
+namespace
+{
 namespace gfx = motor::graphics;
 
 // The test pipeline is deliberately LDR: hard edges -> Motor FXAA -> comparison.
 // Both halves use the same source pixels. The UI is drawn after postprocessing.
-class my_app : public motor::application::app
+class fxaa_app : public motor::application::app
 {
-    motor_this_typedefs( my_app );
+    motor_this_typedefs( fxaa_app );
+
     using frontend_t = gfx::gen4::frontend_ptr_t;
     using backend_t = gfx::gen4::backend_t;
     using vec2_t = motor::math::vec2f_t;
@@ -33,13 +34,16 @@ class my_app : public motor::application::app
     gfx::msl_object_mtr_t _display = nullptr;
     motor::gfx::fxaa_stage_t _fxaa;
 
-    uint_t _width = 1280, _height = 720;
+    uint_t _width = 1280;
+    uint_t _height = 720;
     bool_t _resize = false;
+
     int_t _view = 2;
     int_t _zoom = 0;
     bool_t _animate = false;
     float_t _angle = 12.0f;
     float_t _line_width = 1.0f;
+
     float_t _fixed = 0.0312f;
     float_t _relative = 0.166f;
     float_t _subpixel = 0.75f;
@@ -50,7 +54,7 @@ class my_app : public motor::application::app
                       .add_layout_element( gfx::vertex_attribute::position, gfx::type::tfloat,
                           gfx::type_struct::vec2 )
                       .resize( 6 )
-                      .update< vec2_t >( []( vec2_t * p, size_t )
+                      .update< vec2_t >( []( vec2_t * const p, size_t const )
         {
             p[ 0 ] = { -1, -1 };
             p[ 1 ] = { -1, 1 };
@@ -59,6 +63,7 @@ class my_app : public motor::application::app
             p[ 4 ] = p[ 2 ];
             p[ 5 ] = { 1, -1 };
         } );
+
         // fxaa_stage links this geometry by name.
         _quad = gfx::geometry_object_t(
             "gfx.postprocess.quad", gfx::primitive_type::triangles, std::move( vb ) );
@@ -66,8 +71,10 @@ class my_app : public motor::application::app
         gfx::render_state_sets_t rss;
         rss.depth_s.do_change = true;
         rss.depth_s.ss.do_activate = false;
+
         rss.polygon_s.do_change = true;
         rss.polygon_s.ss.do_activate = false;
+
         rss.view_s.do_change = true;
         rss.view_s.ss.do_activate = true;
         rss.view_s.ss.vp = motor::math::vec4ui_t( 0, 0, _width, _height );
@@ -106,6 +113,7 @@ class my_app : public motor::application::app
         vars->data_variable< vec2_t >( "dims" )->set( { float_t( _width ), float_t( _height ) } );
         vars->data_variable< vec2_t >( "axis" )->set( { 1, 0 } );
         vars->data_variable< float_t >( "stroke" )->set( _line_width );
+
         this_t::init_pass( *_scene, R"(
             vec2_t dims ;
             vec2_t axis ;
@@ -176,6 +184,7 @@ class my_app : public motor::application::app
         vars->texture_variable( "filtered" )->set( _filtered.name() + ".0" );
         vars->data_variable< int_t >( "mode" )->set( _view );
         vars->data_variable< float_t >( "zoom" )->set( 1.0f );
+
         this_t::init_pass( *_display, R"(
             tex2d_t original ;
             tex2d_t filtered ;
@@ -212,23 +221,19 @@ class my_app : public motor::application::app
 
     void_t on_init( void_t ) noexcept override
     {
-        motor::application::window_info_t wi;
-        wi.window_name = "08 | FXAA";
-        wi.w = 1280;
-        wi.h = 720;
-        wi.gen = motor::application::graphics_generation::gen4_auto;
-        this_t::send_window_message( this_t::create_window( wi ),
-            []( motor::application::app::window_view & wnd )
-        {
-            wnd.send_message( motor::application::show_message( { true } ) );
-            wnd.send_message( motor::application::vsync_message_t( { true } ) );
-        } );
+        auto window = motor::application::window_info_t::create( 100, 100, int_t( _width ),
+            int_t( _height ), motor::application::graphics_generation::gen4_auto );
+        window.window_name = "08 | FXAA";
+        create_window( window );
 
         this_t::init_quad();
+
         _source.set_target( gfx::color_target_type::rgba_uint_8 );
         _filtered.set_target( gfx::color_target_type::rgba_uint_8 );
+
         _scene = motor::shared( gfx::msl_object_t( "fxaa.chart" ) );
         _display = motor::shared( gfx::msl_object_t( "fxaa.compare" ) );
+
         this_t::init_scene();
         _fxaa.init( _source.name() + ".0" );
         this_t::init_display();
@@ -237,7 +242,11 @@ class my_app : public motor::application::app
     void_t on_event( window_id_t const,
         motor::application::window_message_listener::state_vector_cref_t sv ) noexcept override
     {
-        if( sv.close_changed ) this->close();
+        if( sv.close_changed )
+        {
+            this->close();
+        }
+
         if( sv.resize_changed && sv.resize_msg.w && sv.resize_msg.h )
         {
             _width = uint_t( sv.resize_msg.w );
@@ -248,12 +257,13 @@ class my_app : public motor::application::app
 
     void_t update_settings( void_t ) noexcept
     {
-        auto * scene = _scene->borrow_variable_set( 0 ).vs;
-        float_t const a = _angle * 0.017453293f;
+        auto * const scene = _scene->borrow_variable_set( 0 ).vs;
+        float_t const a = motor::math::angle< float_t >::degree_to_radian( _angle );
         scene->data_variable< vec2_t >( "axis" )->set( { std::cos( a ), std::sin( a ) } );
         scene->data_variable< float_t >( "stroke" )->set( _line_width );
         scene->data_variable< vec2_t >( "dims" )->set( { float_t( _width ), float_t( _height ) } );
-        auto * display = _display->borrow_variable_set( 0 ).vs;
+
+        auto * const display = _display->borrow_variable_set( 0 ).vs;
         display->data_variable< int_t >( "mode" )->set( _view );
         display->data_variable< float_t >( "zoom" )->set( float_t( 1 << _zoom ) );
 
@@ -266,26 +276,34 @@ class my_app : public motor::application::app
 
     void_t on_graphics( graphics_data_in_t gd ) noexcept override
     {
-        if( _animate ) _angle = std::fmod( _angle + gd.sec_dt * 8.0f, 360.0f );
+        if( _animate )
+        {
+            _angle = std::fmod( _angle + gd.sec_dt * 8.0f, 360.0f );
+        }
+
         this_t::update_settings();
     }
 
-    void_t resize_targets( frontend_t fe ) noexcept
+    void_t resize_targets( frontend_t const fe ) noexcept
     {
         _resize = false;
+
         _source.resize( _width, _height );
         _filtered.resize( _width, _height );
+
         _state.access_render_state( 0, [ this ]( gfx::render_state_sets_ref_t s )
         {
             s.view_s.ss.vp = motor::math::vec4ui_t( 0, 0, _width, _height );
             return true;
         } );
+
         fe->configure< gfx::framebuffer_object_t >( &_source );
         fe->configure< gfx::framebuffer_object_t >( &_filtered );
         fe->configure< gfx::state_object_t >( &_state );
     }
 
-    void_t on_first_frame( window_id_t const, frontend_t fe, render_data_in_t ) noexcept override
+    void_t on_first_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         this_t::resize_targets( fe );
         fe->configure< gfx::geometry_object_t >( &_quad );
@@ -294,28 +312,37 @@ class my_app : public motor::application::app
         fe->configure< gfx::msl_object_t >( _display );
     }
 
-    void_t on_render( window_id_t const, frontend_t fe, render_data_in_t ) noexcept override
+    void_t on_render( window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
-        if( _resize ) this_t::resize_targets( fe );
+        if( _resize )
+        {
+            this_t::resize_targets( fe );
+        }
+
         using status_t = motor::gfx::postprocess_status_t;
         if( status_t::from_state( fe->decode( _scene ), "scene" ).state !=
                 status_t::state_type::ready ||
             status_t::from_state( fe->decode( _display ), "display" ).state !=
                 status_t::state_type::ready ||
             ( _view != 0 && _fxaa.check_status( fe ).state != status_t::state_type::ready ) )
+        {
             return;
+        }
 
         backend_t::render_detail_t detail;
         fe->push( &_state );
+
         fe->use( &_source );
         fe->render( _scene, detail );
         fe->unuse( backend_t::unuse_type::framebuffer );
+
         if( _view != 0 )
         {
             fe->use( &_filtered );
             _fxaa.render( fe );
             fe->unuse( backend_t::unuse_type::framebuffer );
         }
+
         fe->render( _display, detail );
         fe->pop( backend_t::pop_type::render_state );
     }
@@ -325,8 +352,8 @@ class my_app : public motor::application::app
         auto const size = ImGui::GetIO().DisplaySize;
         if( _view == 2 )
         {
-            auto * draw = ImGui::GetBackgroundDrawList();
-            for( float_t x : { 0.25f * size.x, 0.75f * size.x } )
+            auto * const draw = ImGui::GetBackgroundDrawList();
+            for( float_t const x : { 0.25f * size.x, 0.75f * size.x } )
                 draw->AddRectFilled( ImVec2( x - 46, size.y - 33 ), ImVec2( x + 46, size.y - 10 ),
                     IM_COL32( 10, 20, 32, 235 ), 4.0f );
             draw->AddText( ImVec2( size.x * 0.25f - 28, size.y - 28 ),
@@ -349,22 +376,34 @@ class my_app : public motor::application::app
                 "2x\0"
                 "4x\0"
                 "8x\0" );
-            if( wide ) ImGui::SameLine();
+            if( wide )
+            {
+                ImGui::SameLine();
+            }
             ImGui::SliderFloat(
                 "Angle", &_angle, 0.0f, 360.0f, "%.1f deg", ImGuiSliderFlags_AlwaysClamp );
             ImGui::SameLine();
             ImGui::Checkbox( "Rotate", &_animate );
-            if( wide ) ImGui::SameLine();
+            if( wide )
+            {
+                ImGui::SameLine();
+            }
             ImGui::SliderFloat(
                 "Line", &_line_width, 0.5f, 4.0f, "%.1f px", ImGuiSliderFlags_AlwaysClamp );
 
             ImGui::BeginDisabled( _view == 0 );
             ImGui::SliderFloat(
                 "Fixed threshold", &_fixed, 0.005f, 0.1f, "%.4f", ImGuiSliderFlags_AlwaysClamp );
-            if( wide ) ImGui::SameLine();
+            if( wide )
+            {
+                ImGui::SameLine();
+            }
             ImGui::SliderFloat( "Relative threshold", &_relative, 0.063f, 0.333f, "%.3f",
                 ImGuiSliderFlags_AlwaysClamp );
-            if( wide ) ImGui::SameLine();
+            if( wide )
+            {
+                ImGui::SameLine();
+            }
             ImGui::SliderFloat(
                 "Subpixel", &_subpixel, 0.0f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp );
             ImGui::EndDisabled();
@@ -386,7 +425,8 @@ class my_app : public motor::application::app
         return true;
     }
 
-    void_t on_last_frame( window_id_t const, frontend_t fe, render_data_in_t ) noexcept override
+    void_t on_last_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
         fe->release< gfx::msl_object_t >( _display );
         _fxaa.release_graphics( fe );
@@ -404,17 +444,9 @@ class my_app : public motor::application::app
         motor::release( motor::move( _scene ) );
     }
 };
-} // namespace this_file
+} // namespace
 
-int main( void )
+int_t main( void_t )
 {
-    motor::application::carrier_mtr_t carrier =
-        motor::platform::global_t::create_carrier( motor::shared( this_file::my_app() ) );
-    auto const ret = carrier->exec();
-    motor::release( motor::move( carrier ) );
-    motor::io::global::deinit();
-    motor::concurrent::global::deinit();
-    motor::log::global::deinit();
-    motor::memory::global::dump_to_std();
-    return ret;
+    return motor::platform::global_t::create_and_exec< fxaa_app >();
 }

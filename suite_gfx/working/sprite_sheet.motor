@@ -3,12 +3,11 @@
     <project>
     </project>
 
-    <sprite_sheets ref="" />
     <sprite_sheets>
 
         <sprite_sheet name="industrial">
 
-            <image src="images/industrial.v2.png" />
+            <image src="images/industrial/industrial.v2.png" />
             <sprites>
                 <sprite name="idle_0">
                     <animation rect="1 240 13 253" pivot="0 0" />
@@ -88,12 +87,6 @@
                     <frame sprite="idle_6" duration="50" />
                     <frame sprite="idle_7" duration="50" />
                 </animation>
-                <animation object="object" name="run">
-                    <frame sprite="run_0" duration="10" />
-                    <frame sprite="run_1" duration="12" />
-                    <frame sprite="run_2" duration="9" />
-                    <frame sprite="run_3" duration="6" />
-                </animation>
 
             </animations>
 
@@ -101,7 +94,7 @@
 
         <sprite_sheet name="enemies">
 
-            <image src="images/Enemies.png" />
+            <image src="images/Paper-Pixels-8x8/Enemies.png" />
             <sprites>
                 <sprite name="move_0">
                     <animation rect="32 48 38 51" pivot="0 0" />
