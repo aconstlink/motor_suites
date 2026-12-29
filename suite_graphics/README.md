@@ -12,6 +12,40 @@ Use `--config Release` for the optimized build.
 The native examples supply GLSL, GLSL ES and HLSL programs. Their Motor Shading
 Language (MSL) counterparts describe the same rendering operations in one source.
 
+## Building all examples
+
+With a configured Visual Studio build in `build`, run this PowerShell snippet
+from the repository root. Each top-level `.cpp` file in this suite corresponds
+to one target in [CMakeLists.txt](CMakeLists.txt). This builds both
+configurations without opening any windows.
+
+```powershell
+$targets = Get-ChildItem -LiteralPath suite_graphics -File -Filter '*.cpp' |
+    Sort-Object Name | Select-Object -ExpandProperty BaseName
+
+foreach ($config in 'Debug', 'Release') {
+    cmake --build build --config $config --target @targets
+    if ($LASTEXITCODE) { throw "Graphics build failed in $config" }
+}
+```
+
+## Comparing two render paths
+
+Start with `00_simple_rendering` and `01_simple_msl`. Compare the pattern,
+tint and placement at the same window size and on the same backend. If the
+quad looks correct in both, try `02_framebuffer` to isolate the offscreen pass.
+For live changes, `11_0_msl_auto` watches its own shader file. Save a visible
+color change, check the result, then restore the file.
+
+The basic textured quad uses six vertices for two triangles.
+`09_01_stream_out` and `09_02_stream_out` need four distinct vertex IDs per
+indexed quad because the shader selects a stream record with `vertex_id / 4`.
+Keep that relationship intact when changing the geometry.
+
+For a reproducible report, record the target, build configuration, backend,
+window size, control values and what changed on screen. Compiling the C++
+target alone cannot verify the rendered output.
+
 ## Drawing and framebuffers
 
 | Target | What to look for |
