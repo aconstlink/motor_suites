@@ -1,225 +1,157 @@
-
 #include <motor/platform/global.h>
-#include <motor/application/window/window_message_listener.h>
 
-#include <motor/graphics/object/render_object.h>
 #include <motor/graphics/object/geometry_object.h>
 #include <motor/graphics/object/msl_object.h>
 
-#include <motor/log/global.h>
-#include <motor/memory/global.h>
-#include <motor/concurrent/global.h>
+#include <utility>
 
-#include <future>
-
-namespace this_file
-{
 using namespace motor::core::types;
 
-class my_app : public motor::application::app
+namespace
 {
-    motor_this_typedefs( my_app );
+namespace gfx = motor::graphics;
+using frontend_t = gfx::gen4::frontend_ptr_t;
+using vec4_t = motor::math::vec4f_t;
 
-    motor::graphics::geometry_object_t geo_obj;
-    motor::graphics::msl_object_mtr_t msl_obj;
+class pass_through_app : public motor::application::app
+{
+    gfx::geometry_object_t _geometry;
+    gfx::msl_object_mtr_t _shader = nullptr;
 
-    virtual void_t on_init( void_t ) noexcept
+    void_t init_geometry( void_t )
     {
+        struct vertex
         {
-            motor::application::window_info_t wi;
-            wi.x = 100;
-            wi.y = 100;
-            wi.w = 800;
-            wi.h = 600;
-            wi.gen = motor::application::graphics_generation::gen4_auto;
+            vec4_t position;
+            vec4_t color;
+        };
 
-            this_t::send_window_message( this_t::create_window( wi ),
-                [ & ]( motor::application::app::window_view & wnd )
-            {
-                wnd.send_message( motor::application::show_message( { true } ) );
-                wnd.send_message( motor::application::vsync_message_t( { true } ) );
-            } );
-        }
+        gfx::vertex_buffer_t vertices;
+        vertices.add_layout_element(
+            gfx::vertex_attribute::position, gfx::type::tfloat, gfx::type_struct::vec4 );
+        vertices.add_layout_element(
+            gfx::vertex_attribute::color0, gfx::type::tfloat, gfx::type_struct::vec4 );
 
+        vertices.resize( 4 ).update< vertex >( []( vertex * const data, size_t const )
         {
-            motor::application::window_info_t wi;
-            wi.x = 400;
-            wi.y = 100;
-            wi.w = 800;
-            wi.h = 600;
-            wi.gen = motor::application::graphics_generation::gen4_gl4;
-            this_t::send_window_message( this_t::create_window( wi ),
-                [ & ]( motor::application::app::window_view & wnd )
-            {
-                wnd.send_message( motor::application::show_message( { true } ) );
-                wnd.send_message( motor::application::vsync_message_t( { true } ) );
-            } );
-        }
+            data[ 0 ] = { vec4_t( -0.5f, -0.5f, 0.0f, 1.0f ), vec4_t( 1.0f, 0.3f, 0.2f, 1.0f ) };
+            data[ 1 ] = { vec4_t( -0.5f, 0.5f, 0.0f, 1.0f ), vec4_t( 0.25f, 0.8f, 0.5f, 1.0f ) };
+            data[ 2 ] = { vec4_t( 0.5f, 0.5f, 0.0f, 1.0f ), vec4_t( 0.3f, 0.5f, 1.0f, 1.0f ) };
+            data[ 3 ] = { vec4_t( 0.5f, -0.5f, 0.0f, 1.0f ), vec4_t( 1.0f, 0.8f, 0.2f, 1.0f ) };
+        } );
 
-        // geometry configuration for post quad
+        gfx::index_buffer_t indices;
+        indices.set_layout_element( gfx::type::tuint )
+            .resize( 6 )
+            .update< uint_t >( []( uint_t * const data, size_t const )
         {
-            struct vertex
+            data[ 0 ] = 0;
+            data[ 1 ] = 1;
+            data[ 2 ] = 2;
+
+            data[ 3 ] = 0;
+            data[ 4 ] = 2;
+            data[ 5 ] = 3;
+        } );
+
+        _geometry = gfx::geometry_object_t(
+            "quad", gfx::primitive_type::triangles, std::move( vertices ), std::move( indices ) );
+    }
+
+    void_t init_shader( void_t )
+    {
+        _shader = motor::shared( gfx::msl_object_t( "pass_through" ) );
+        _shader->add( gfx::msl_api_type::msl_4_0, R"(
+            config pass_through
             {
-                motor::math::vec4f_t pos;
-                motor::math::vec4f_t color;
-            };
-
-            auto vb = motor::graphics::vertex_buffer_t()
-                          .add_layout_element( motor::graphics::vertex_attribute::position,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                          .add_layout_element( motor::graphics::vertex_attribute::color0,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                          .resize( 4 )
-                          .update< vertex >( [ = ]( vertex * array, size_t const ne )
-            {
-                array[ 0 ].pos = motor::math::vec4f_t( -0.5f, -0.5f, 0.0f, 1.0f );
-                array[ 1 ].pos = motor::math::vec4f_t( -0.5f, +0.5f, 0.0f, 1.0f );
-                array[ 2 ].pos = motor::math::vec4f_t( +0.5f, +0.5f, 0.0f, 1.0f );
-                array[ 3 ].pos = motor::math::vec4f_t( +0.5f, -0.5f, 0.0f, 1.0f );
-
-                array[ 0 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-                array[ 1 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-                array[ 2 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-                array[ 3 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-            } );
-
-            auto ib = motor::graphics::index_buffer_t()
-                          .set_layout_element( motor::graphics::type::tuint )
-                          .resize( 6 )
-                          .update< uint_t >( []( uint_t * array, size_t const ne )
-            {
-                array[ 0 ] = 0;
-                array[ 1 ] = 1;
-                array[ 2 ] = 2;
-
-                array[ 3 ] = 0;
-                array[ 4 ] = 2;
-                array[ 5 ] = 3;
-            } );
-
-            geo_obj = motor::graphics::geometry_object_t( "quad",
-                motor::graphics::primitive_type::triangles, std::move( vb ), std::move( ib ) );
-        }
-
-        // render texture array
-        {
-            motor::graphics::msl_object_t mslo( "scene_obj" );
-
-            mslo.add( motor::graphics::msl_api_type::msl_4_0, R"(
-                config render_original
+                vertex_shader
                 {
-                    vertex_shader
+                    inout vec4_t pos : position;
+                    inout vec4_t color : color;
+
+                    void main()
                     {
-                        inout vec4_t pos : position ;
-                        inout vec4_t color : color ;
-                            
-                        void main()
-                        {
-                            out.pos = vec4_t( in.pos.xyz, 1.0 ) ;
-                            out.pos = out.pos ;
-                            out.color = in.color ;
-                        }
+                        out.pos = in.pos;
+                        out.color = in.color;
                     }
-
-                    geometry_shader
-                    {
-                        in triangles ;
-                        out triangles[ max_verts = 3 ] ;
-
-                        inout vec4_t pos : position ;
-                        inout vec4_t color : color ;
-
-                        void main()
-                        {
-                            for( int i=0; i<in.length(); i++ )
-                            {
-                                out.pos = in[i].pos ;
-                                out.color = in[i].color ;
-                                emit_vertex() ;
-                            }
-                            end_primitive() ;
-                        }
-                    }
-
-                    pixel_shader
-                    {
-                        inout vec4_t color : color ;
-
-                        void main()
-                        {
-                            out.color = in.color ;
-                        }
-                    }
-                })" );
-
-            mslo.link_geometry( { "quad" } );
-
-            // add variable set
-            {
-                motor::graphics::variable_set_t vars;
-                {
                 }
-                mslo.add_variable_set( motor::shared( std::move( vars ) ) );
+
+                geometry_shader
+                {
+                    in triangles;
+                    out triangles[ max_verts = 3 ];
+
+                    inout vec4_t pos : position;
+                    inout vec4_t color : color;
+
+                    void main()
+                    {
+                        for( int_t i = 0; i < in.length(); i++ )
+                        {
+                            out.pos = in[i].pos;
+                            out.color = in[i].color;
+                            emit_vertex();
+                        }
+                        end_primitive();
+                    }
+                }
+
+                pixel_shader
+                {
+                    inout vec4_t color : color;
+
+                    void main()
+                    {
+                        out.color = in.color;
+                    }
+                }
             }
+        )" );
 
-            msl_obj = motor::shared( std::move( mslo ) );
-        }
+        _shader->link_geometry( _geometry.name() );
+        _shader->add_empty_variable_set();
     }
 
-    virtual void_t on_event( window_id_t const wid,
-        motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
+    void_t on_init( void_t ) noexcept override
     {
-        if( sv.create_changed )
+        auto window = motor::application::window_info_t::create(
+            100, 100, 800, 600, motor::application::graphics_generation::gen4_auto );
+        window.window_name = "Geometry shader | MSL pass-through";
+        create_window( window );
+
+        init_geometry();
+        init_shader();
+    }
+
+    void_t on_event( window_id_t const,
+        motor::application::window_message_listener::state_vector_cref_t events ) noexcept override
+    {
+        if( events.close_changed )
         {
-            motor::log::global_t::status( "[my_app] : window created" );
-        }
-        if( sv.close_changed )
-        {
-            motor::log::global_t::status( "[my_app] : window closed" );
-            this->close();
+            close();
         }
     }
 
-    virtual void_t on_first_frame( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
+    void_t on_first_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
-        fe->configure< motor::graphics::geometry_object_t >( &geo_obj );
-        fe->configure< motor::graphics::msl_object_t >( msl_obj );
+        fe->configure< gfx::geometry_object_t >( &_geometry );
+        fe->configure< gfx::msl_object_t >( _shader );
     }
 
-    virtual void_t on_render( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
+    void_t on_render( window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
-        {
-            motor::graphics::gen4::backend_t::render_detail_t detail;
-            fe->render( msl_obj, detail );
-        }
+        fe->render( _shader, {} );
     }
 
-    //******************************************************************************************************
-    virtual void_t on_shutdown( void_t ) noexcept
+    void_t on_shutdown( void_t ) noexcept override
     {
-        motor::release( motor::move( msl_obj ) );
+        motor::release( motor::move( _shader ) );
     }
 };
-} // namespace this_file
+} // namespace
 
-int main( int argc, char ** argv )
+int_t main( void_t )
 {
-    using namespace motor::core::types;
-
-    motor::application::carrier_mtr_t carrier =
-        motor::platform::global_t::create_carrier( motor::shared( this_file::my_app() ) );
-
-    auto const ret = carrier->exec();
-
-    motor::release( motor::move( carrier ) );
-
-    motor::concurrent::global::deinit();
-    motor::log::global::deinit();
-    motor::memory::global::dump_to_std();
-
-    return ret;
+    return motor::platform::global_t::create_and_exec< pass_through_app >();
 }

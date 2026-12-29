@@ -3,7 +3,6 @@ config render_shader
     vertex_shader
     {
         in vec3_t pos : position ;
-        in vec3_t nrm : normal ;
         in vec2_t tx : texcoord0 ;
 
         out vec2_t tx : texcoord0 ;
@@ -15,15 +14,14 @@ config render_shader
 
         void main()
         {
-            vec3_t pos = in.pos * 10.0 ;
-            out.pos = proj * view * world * vec4_t( pos, 1.0 ) ; 
+            out.pos = proj * view * world * vec4_t( in.pos, 1.0 ) ;
             out.tx = in.tx ;
         }
     }
 
     pixel_shader
     {
-        tex2d_t u_tex ; 
+        tex2d_t u_tex ;
 
         in vec2_t tx : texcoord0 ;
         out vec4_t color : color ;
@@ -34,8 +32,8 @@ config render_shader
 
         void main()
         {
-            vec2_t tx_off = in.tx ' u_tx_scale + u_offset ;
-            out.color = texture( u_tex, tx_off )  ' u_color  ;
+            vec2_t uv = in.tx ' u_tx_scale + u_offset ;
+            out.color = texture( u_tex, uv ) ' u_color ;
         }
-    } 
+    }
 }

@@ -1,363 +1,251 @@
-
 #include <motor/platform/global.h>
-#include <motor/application/window/window_message_listener.h>
 
-#include <motor/graphics/object/render_object.h>
 #include <motor/graphics/object/geometry_object.h>
+#include <motor/graphics/object/msl_object.h>
 #include <motor/graphics/object/streamout_object.h>
 
-#include <motor/log/global.h>
-#include <motor/memory/global.h>
-#include <motor/concurrent/global.h>
+#include <utility>
 
-#include <future>
-
-namespace this_file
-{
 using namespace motor::core::types;
 
-class my_app : public motor::application::app
+namespace
 {
-    motor_this_typedefs( my_app );
+namespace gfx = motor::graphics;
+using frontend_t = gfx::gen4::frontend_ptr_t;
+using render_detail_t = gfx::gen4::backend_t::render_detail_t;
+using vec4_t = motor::math::vec4f_t;
 
-    motor::graphics::state_object_t scene_so;
-    motor::graphics::geometry_object_t quad_geo;
-    motor::graphics::geometry_object_t points_geo;
+class feedback_buffer_app : public motor::application::app
+{
+    static constexpr size_t point_count = 4;
 
-    // capture and bind streamed out geometry
-    motor::graphics::streamout_object_t so_obj;
+    gfx::geometry_object_t _quads;
+    gfx::geometry_object_t _geometry;
+    gfx::streamout_object_t _stream;
+    bool_t _has_feedback = false;
 
-    // render object : doing stream out
-    motor::graphics::msl_object_mtr_t msl_so_obj;
+    gfx::msl_object_mtr_t _update = nullptr;
+    gfx::msl_object_mtr_t _display = nullptr;
 
-    // render object : rendering original geometry
-    motor::graphics::msl_object_mtr_t msl_orig_obj;
-
-    virtual void_t on_init( void_t ) noexcept
+    static gfx::vertex_buffer_t make_layout( void_t )
     {
-        {
-            motor::application::window_info_t wi;
-            wi.x = 100;
-            wi.y = 100;
-            wi.w = 800;
-            wi.h = 600;
-            wi.gen = motor::application::graphics_generation::gen4_auto;
+        gfx::vertex_buffer_t vertices;
+        vertices.add_layout_element(
+            gfx::vertex_attribute::position, gfx::type::tfloat, gfx::type_struct::vec4 );
+        vertices.add_layout_element(
+            gfx::vertex_attribute::color0, gfx::type::tfloat, gfx::type_struct::vec4 );
 
-            this_t::send_window_message( this_t::create_window( wi ),
-                [ & ]( motor::application::app::window_view & wnd )
-            {
-                wnd.send_message( motor::application::show_message( { true } ) );
-                wnd.send_message( motor::application::vsync_message_t( { true } ) );
-            } );
-        }
-
-        {
-            motor::application::window_info_t wi;
-            wi.x = 900;
-            wi.y = 100;
-            wi.w = 800;
-            wi.h = 600;
-            wi.gen = motor::application::graphics_generation::gen4_gl4;
-            this_t::send_window_message( this_t::create_window( wi ),
-                [ & ]( motor::application::app::window_view & wnd )
-            {
-                wnd.send_message( motor::application::show_message( { true } ) );
-                wnd.send_message( motor::application::vsync_message_t( { true } ) );
-            } );
-        }
-
-        // geometry configuration
-        {
-            struct vertex
-            {
-                motor::math::vec4f_t pos;
-                motor::math::vec4f_t color;
-            };
-
-            auto vb = motor::graphics::vertex_buffer_t()
-                          .add_layout_element( motor::graphics::vertex_attribute::position,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                          .add_layout_element( motor::graphics::vertex_attribute::color0,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                          .resize( 4 )
-                          .update< vertex >( [ = ]( vertex * array, size_t const ne )
-            {
-                array[ 0 ].pos = motor::math::vec4f_t( -0.5f, -0.5f, 0.0f, 1.0f );
-                array[ 1 ].pos = motor::math::vec4f_t( -0.5f, +0.5f, 0.0f, 1.0f );
-                array[ 2 ].pos = motor::math::vec4f_t( +0.5f, +0.5f, 0.0f, 1.0f );
-                array[ 3 ].pos = motor::math::vec4f_t( +0.5f, -0.5f, 0.0f, 1.0f );
-
-                array[ 0 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-                array[ 1 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-                array[ 2 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-                array[ 3 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-            } );
-
-            auto ib = motor::graphics::index_buffer_t()
-                          .set_layout_element( motor::graphics::type::tuint )
-                          .resize( 6 )
-                          .update< uint_t >( []( uint_t * array, size_t const ne )
-            {
-                array[ 0 ] = 0;
-                array[ 1 ] = 1;
-                array[ 2 ] = 2;
-
-                array[ 3 ] = 0;
-                array[ 4 ] = 2;
-                array[ 5 ] = 3;
-            } );
-
-            quad_geo = motor::graphics::geometry_object_t( "quad",
-                motor::graphics::primitive_type::triangles, std::move( vb ), std::move( ib ) );
-        }
-
-        // geometry configuration
-        {
-            struct vertex
-            {
-                motor::math::vec4f_t pos;
-                motor::math::vec4f_t color;
-            };
-
-            auto vb = motor::graphics::vertex_buffer_t()
-                          .add_layout_element( motor::graphics::vertex_attribute::position,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                          .add_layout_element( motor::graphics::vertex_attribute::color0,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                          .resize( 4 )
-                          .update< vertex >( [ = ]( vertex * array, size_t const ne )
-            {
-                array[ 0 ].pos = motor::math::vec4f_t( -0.5f, -0.5f, 0.0f, 1.0f );
-                array[ 1 ].pos = motor::math::vec4f_t( -0.5f, +0.5f, 0.0f, 1.0f );
-                array[ 2 ].pos = motor::math::vec4f_t( +0.5f, +0.5f, 0.0f, 1.0f );
-                array[ 3 ].pos = motor::math::vec4f_t( +0.5f, -0.5f, 0.0f, 1.0f );
-
-                array[ 0 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-                array[ 1 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-                array[ 2 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-                array[ 3 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-            } );
-
-            points_geo = motor::graphics::geometry_object_t(
-                "points", motor::graphics::primitive_type::points, std::move( vb ) );
-        }
-
-        // stream out object configuration
-        {
-            auto vb = motor::graphics::vertex_buffer_t()
-                          .add_layout_element( motor::graphics::vertex_attribute::position,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                          .add_layout_element( motor::graphics::vertex_attribute::color0,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 );
-
-            so_obj =
-                motor::graphics::streamout_object_t( "compute", std::move( vb ) ).resize( 1000 );
-        }
-
-        // render original
-        {
-            motor::graphics::msl_object_t mslo( "render_original" );
-
-            mslo.add( motor::graphics::msl_api_type::msl_4_0, R"(
-                config render_original
-                {
-                    vertex_shader
-                    {
-                        in vec4_t pos : position ;
-                        in vec4_t color : color ;
-
-                        out vec4_t pos : position ;
-                        out vec4_t color : color ;
-
-                        uint_t vid : vertex_id ;
-
-                        // will contain the transform feedback data
-                        data_buffer_t u_data ;
-
-                        void main()
-                        {
-                            int_t idx = vid / 4 ;
-                            vec4_t pos = fetch_data( u_data, (idx << 1) + 0 ) ; 
-                            vec4_t col = fetch_data( u_data, (idx << 1) + 1 ) ;
-
-                            pos = vec4_t( (pos + in.pos).xyz, 1.0 ) ;
-                            pos = pos ' vec4_t( 0.5, 0.5, 1.0, 1.0 ) ;
-                            out.color = ( vid < 2) ? in.color : col ;
-                            out.pos = pos ;
-                        }
-                    }
-
-                    pixel_shader
-                    {
-                        in vec4_t color : color ;
-                        out vec4_t color : color ;
-
-                        void main()
-                        {
-                            out.color = in.color ;
-                        }
-                    }
-                })" );
-
-            mslo.link_geometry( { "quad" } );
-
-            // add variable set 0
-            {
-                motor::graphics::variable_set_t vars;
-                {
-                    auto * var = vars.array_variable_streamout( "u_data" );
-                    var->set( "compute" );
-                }
-                mslo.add_variable_set( motor::shared( std::move( vars ) ) );
-            }
-
-            msl_orig_obj = motor::shared( std::move( mslo ) );
-        }
-
-        // shader configuration
-        {
-            motor::graphics::msl_object_t mslo( "streamout" );
-
-            mslo.add( motor::graphics::msl_api_type::msl_4_0, R"(
-                config stream_out
-                {
-                    vertex_shader
-                    {
-                        in vec4_t pos : position ;
-                        in vec4_t color : color ;
-
-                        out vec4_t pos : position ;
-                        out vec4_t color : color ;
-
-                        float_t u_ani ;
-
-                        void main()
-                        {
-                            float_t t = u_ani * 3.14526 * 2.0 ;
-                            out.pos = in.pos + vec4_t( 0.02 * cos(t), 0.02 * sin(t), 0.0, 0.0 ) ;
-                            out.color = vec4_t( 1.0, 1.0, 0.0, 1.0 ) ' in.color ;
-                        }
-                    }
-
-                    // automatically enable streamout when no pixel shader is present.
-                })" );
-
-            mslo.link_geometry( "points", "compute" );
-
-            // add variable set
-            {
-                motor::graphics::variable_set_t vars;
-                {
-                }
-                mslo.add_variable_set( motor::shared( std::move( vars ) ) );
-            }
-
-            msl_so_obj = motor::shared( std::move( mslo ) );
-        }
+        return vertices;
     }
 
-    virtual void_t on_event( window_id_t const wid,
-        motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
+    void_t init_geometry( void_t )
     {
-        if( sv.create_changed )
+        struct vertex
         {
-            motor::log::global_t::status( "[my_app] : window created" );
-        }
-        if( sv.close_changed )
+            vec4_t position;
+            vec4_t color;
+        };
+
+        auto vertices = make_layout();
+        vertices.resize( point_count )
+            .update< vertex >( []( vertex * const data, size_t const )
         {
-            motor::log::global_t::status( "[my_app] : window closed" );
-            this->close();
-        }
+            data[ 0 ] = { vec4_t( -0.5f, -0.5f, 0.0f, 1.0f ), vec4_t( 1.0f, 0.3f, 0.2f, 1.0f ) };
+            data[ 1 ] = { vec4_t( -0.5f, 0.5f, 0.0f, 1.0f ), vec4_t( 0.25f, 0.8f, 0.5f, 1.0f ) };
+            data[ 2 ] = { vec4_t( 0.5f, 0.5f, 0.0f, 1.0f ), vec4_t( 0.3f, 0.5f, 1.0f, 1.0f ) };
+            data[ 3 ] = { vec4_t( 0.5f, -0.5f, 0.0f, 1.0f ), vec4_t( 1.0f, 0.8f, 0.2f, 1.0f ) };
+        } );
+
+        _geometry =
+            gfx::geometry_object_t( "points", gfx::primitive_type::points, std::move( vertices ) );
+
+        _stream = gfx::streamout_object_t( "feedback", make_layout() );
+        _stream.resize( point_count );
     }
 
-    virtual void_t on_first_frame( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
+    void_t init_quads( void_t )
     {
-        fe->configure< motor::graphics::state_object_t >( &scene_so );
-        fe->configure< motor::graphics::geometry_object_t >( &quad_geo );
-        fe->configure< motor::graphics::geometry_object_t >( &points_geo );
-        fe->configure< motor::graphics::streamout_object_t >( &so_obj );
-        fe->configure< motor::graphics::msl_object_t >( msl_so_obj );
-        fe->configure< motor::graphics::msl_object_t >( msl_orig_obj );
-
-        // do initial streamout pass
-        // in order to fill the buffer
+        // Four consecutive vertices share one stream record via vertex_id / 4.
+        gfx::vertex_buffer_t vertices;
+        vertices.add_layout_element(
+            gfx::vertex_attribute::position, gfx::type::tfloat, gfx::type_struct::vec4 );
+        vertices.resize( 4 * point_count )
+            .update< vec4_t >( []( vec4_t * const data, size_t const size )
         {
-            fe->use( &so_obj );
-            fe->render( msl_so_obj, motor::graphics::gen4::backend::render_detail_t() );
-            fe->unuse( motor::graphics::gen4::backend::unuse_type::streamout );
-        }
-    }
+            constexpr float_t radius = 0.11f;
 
-    virtual void_t on_render( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t rd ) noexcept
-    {
-        // do stream out
-        {
-            fe->use( &so_obj );
+            for( size_t i = 0; i < size; i += 4 )
             {
-                motor::graphics::gen4::backend_t::render_detail_t detail;
-                detail.feed_from_streamout = true;
-                fe->render( msl_so_obj, detail );
-            }
-            fe->unuse( motor::graphics::gen4::backend::unuse_type::streamout );
-        }
-
-        // matrix variables here
-
-        static float_t max_time = 2.0f;
-        static float_t time = 0.0f;
-        time += rd.sec_dt;
-        if( time > max_time ) time = 0.0f;
-        msl_so_obj->for_each(
-            [ & ]( size_t const i, motor::graphics::render_object_t::variable_set_cref_t vs )
-        {
-            {
-                auto * var = vs.vs->data_variable< motor::math::float_t >( "u_ani" );
-                var->set( time / max_time );
+                data[ i ] = vec4_t( -radius, -radius, 0.0f, 1.0f );
+                data[ i + 1 ] = vec4_t( -radius, radius, 0.0f, 1.0f );
+                data[ i + 2 ] = vec4_t( radius, radius, 0.0f, 1.0f );
+                data[ i + 3 ] = vec4_t( radius, -radius, 0.0f, 1.0f );
             }
         } );
 
-#if 1
-        // render original from geometry
+        gfx::index_buffer_t indices;
+        indices.set_layout_element( gfx::type::tuint )
+            .resize( 6 * point_count )
+            .update< uint_t >( []( uint_t * const data, size_t const size )
         {
-            motor::graphics::gen4::backend_t::render_detail_t detail;
-            detail.feed_from_streamout = false;
-            fe->render( msl_orig_obj, detail );
-        }
-#endif
-        // render streamed out
+            for( size_t i = 0; i < size; i += 6 )
+            {
+                uint_t const first = uint_t( i / 6 ) * 4;
+
+                data[ i ] = first;
+                data[ i + 1 ] = first + 1;
+                data[ i + 2 ] = first + 2;
+
+                data[ i + 3 ] = first;
+                data[ i + 4 ] = first + 2;
+                data[ i + 5 ] = first + 3;
+            }
+        } );
+
+        _quads = gfx::geometry_object_t(
+            "quads", gfx::primitive_type::triangles, std::move( vertices ), std::move( indices ) );
+    }
+
+    void_t init_update( void_t )
+    {
+        _update = motor::shared( gfx::msl_object_t( "rotate_points" ) );
+        _update->add( gfx::msl_api_type::msl_4_0, R"(
+            config rotate_points
+            {
+                vertex_shader
+                {
+                    inout vec4_t pos : position;
+                    inout vec4_t color : color;
+
+                    float_t u_angle;
+
+                    void main()
+                    {
+                        float_t c = cos( u_angle );
+                        float_t s = sin( u_angle );
+
+                        out.pos = vec4_t( c * in.pos.x - s * in.pos.y, s * in.pos.x + c * in.pos.y, 0.0, 1.0 );
+                        out.color = in.color;
+                    }
+                }
+            }
+        )" );
+
+        _update->link_geometry( _geometry.name(), _stream.name() );
+        _update->add_empty_variable_set();
+    }
+
+    void_t init_display( void_t )
+    {
+        _display = motor::shared( gfx::msl_object_t( "draw_points" ) );
+        _display->add( gfx::msl_api_type::msl_4_0, R"(
+            config draw_points
+            {
+                vertex_shader
+                {
+                    inout vec4_t pos : position;
+                    out vec4_t color : color;
+
+                    uint_t vid : vertex_id;
+                    data_buffer_t u_data;
+
+                    void main()
+                    {
+                        int_t idx = vid / 4;
+                        vec4_t center = fetch_data( u_data, idx * 2 );
+
+                        out.pos = vec4_t( center.xyz + in.pos.xyz, 1.0 );
+                        out.color = fetch_data( u_data, idx * 2 + 1 );
+                    }
+                }
+
+                pixel_shader
+                {
+                    inout vec4_t color : color;
+
+                    void main()
+                    {
+                        out.color = in.color;
+                    }
+                }
+            }
+        )" );
+
+        _display->link_geometry( _quads.name() );
+        _display->add_empty_variable_set();
+
+        auto * const vars = _display->borrow_variable_set( 0 ).vs;
+        vars->array_variable_streamout( "u_data" )->set( _stream.name() );
+    }
+
+    void_t on_init( void_t ) noexcept override
+    {
+        auto window = motor::application::window_info_t::create(
+            100, 100, 800, 600, motor::application::graphics_generation::gen4_auto );
+        window.window_name = "Streamout | MSL data buffer";
+        create_window( window );
+
+        init_geometry();
+        init_quads();
+        init_update();
+        init_display();
+    }
+
+    void_t on_event( window_id_t const,
+        motor::application::window_message_listener::state_vector_cref_t events ) noexcept override
+    {
+        if( events.close_changed )
         {
-            motor::graphics::gen4::backend_t::render_detail_t detail;
-            detail.feed_from_streamout = true;
-            fe->render( msl_orig_obj, detail );
+            close();
         }
     }
 
-    virtual void_t on_shutdown( void_t ) noexcept
+    void_t on_graphics( graphics_data_in_t data ) noexcept override
     {
-        motor::release( motor::move( msl_orig_obj ) );
-        motor::release( motor::move( msl_so_obj ) );
+        auto * const vars = _update->borrow_variable_set( 0 ).vs;
+        vars->data_variable< float_t >( "u_angle" )->set( data.sec_dt * 0.8f );
+    }
+
+    void_t on_first_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
+    {
+        fe->configure< gfx::geometry_object_t >( &_geometry );
+        fe->configure< gfx::geometry_object_t >( &_quads );
+        fe->configure< gfx::streamout_object_t >( &_stream );
+        fe->configure< gfx::msl_object_t >( _update );
+        fe->configure< gfx::msl_object_t >( _display );
+    }
+
+    void_t on_render( window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
+    {
+        if( fe->decode( _update ).first != gfx::object_state::ready ||
+            fe->decode( _display ).first != gfx::object_state::ready )
+        {
+            return;
+        }
+
+        // Seed the stream from the geometry once. Each subsequent update reads the previous result.
+        render_detail_t update;
+        update.feed_from_streamout = _has_feedback;
+
+        fe->use( &_stream );
+        fe->render( _update, update );
+        fe->unuse( gfx::gen4::backend_t::unuse_type::streamout );
+        _has_feedback = true;
+
+        // The draw uses the indexed quads and reads the stream as a data buffer.
+        fe->render( _display, {} );
+    }
+
+    void_t on_shutdown( void_t ) noexcept override
+    {
+        motor::release( motor::move( _display ) );
+        motor::release( motor::move( _update ) );
     }
 };
-} // namespace this_file
+} // namespace
 
-int main( int argc, char ** argv )
+int_t main( void_t )
 {
-    using namespace motor::core::types;
-
-    motor::application::carrier_mtr_t carrier =
-        motor::platform::global_t::create_carrier( motor::shared( this_file::my_app() ) );
-
-    auto const ret = carrier->exec();
-
-    motor::release( motor::move( carrier ) );
-
-    motor::concurrent::global::deinit();
-    motor::log::global::deinit();
-    motor::memory::global::dump_to_std();
-
-    return ret;
+    return motor::platform::global_t::create_and_exec< feedback_buffer_app >();
 }

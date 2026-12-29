@@ -1,380 +1,171 @@
+#include "shader_quad.hpp"
 
 #include <motor/platform/global.h>
 
-#include <motor/graphics/frontend/gen4/frontend.hpp>
-#include <motor/graphics/object/render_object.h>
-#include <motor/graphics/object/geometry_object.h>
+#include <motor/graphics/object/framebuffer_object.h>
+#include <motor/graphics/object/msl_object.h>
+#include <motor/graphics/object/state_object.h>
 
-#include <motor/log/global.h>
-#include <motor/memory/global.h>
-#include <motor/concurrent/global.h>
-
-#include <future>
-
-namespace this_file
-{
 using namespace motor::core::types;
 
-class my_app : public motor::application::app
+namespace
 {
-    motor_this_typedefs( my_app );
+namespace gfx = motor::graphics;
+using backend_t = gfx::gen4::backend_t;
+using frontend_t = gfx::gen4::frontend_ptr_t;
+using color_t = motor::math::vec4f_t;
 
-    motor::math::vec4ui_t fb_dims = motor::math::vec4ui_t( 0, 0, 800, 800 );
+class framebuffer_app : public motor::application::app
+{
+    gfx::state_object_t _screen{ "screen" };
+    gfx::state_object_t _scene{ "scene" };
+    gfx::framebuffer_object_t _target{ "scene_target" };
+    gfx::geometry_object_t _quad;
+    gfx::image_object_t _texture;
+    gfx::msl_object_mtr_t _shader = nullptr;
 
-    motor::graphics::state_object_t scene_so;
-    ;
-    motor::graphics::geometry_object_t geo_obj;
-    motor::graphics::image_object_t img_obj;
-    motor::graphics::msl_object_mtr_t msl_obj;
-
-    motor::graphics::state_object_t fb_so;
-    motor::graphics::framebuffer_object_t fb_obj;
-
-    virtual void_t on_init( void_t ) noexcept
+    void_t init_passes( void_t )
     {
-        {
-            motor::application::window_info_t wi;
-            wi.x = 100;
-            wi.y = 100;
-            wi.w = 800;
-            wi.h = 600;
-            wi.gen = motor::application::graphics_generation::gen4_auto;
+        gfx::render_state_sets_t state;
+        state.depth_s.do_change = true;
+        state.depth_s.ss.do_activate = false;
+        state.clear_s.do_change = true;
+        state.clear_s.ss.do_activate = true;
+        state.clear_s.ss.do_color_clear = true;
+        state.clear_s.ss.clear_color = color_t( 0.06f, 0.08f, 0.12f, 1.0f );
 
-            this_t::send_window_message( this_t::create_window( wi ),
-                [ & ]( motor::application::app::window_view & wnd )
+        _screen.add_render_state_set( state );
+
+        uint_t constexpr width = 800;
+        uint_t constexpr height = 600;
+        _target.set_target( gfx::color_target_type::rgba_uint_8, 1 ).resize( width, height );
+
+        state.view_s.do_change = true;
+        state.view_s.ss.do_activate = true;
+        state.view_s.ss.vp = motor::math::vec4ui_t( 0, 0, width, height );
+        state.clear_s.ss.clear_color = color_t( 0.12f, 0.45f, 0.48f, 1.0f );
+
+        _scene.add_render_state_set( state );
+    }
+
+    void_t init_shader( void_t )
+    {
+        _shader = motor::shared( gfx::msl_object_t( "framebuffer_quad" ) );
+        _shader->add( gfx::msl_api_type::msl_4_0, R"(
+            config framebuffer_quad
             {
-                wnd.send_message( motor::application::show_message( { true } ) );
-                wnd.send_message( motor::application::cursor_message_t( { false } ) );
-                wnd.send_message( motor::application::vsync_message_t( { true } ) );
-            } );
-        }
-
-        {
-            motor::application::window_info_t wi;
-            wi.x = 400;
-            wi.y = 100;
-            wi.w = 800;
-            wi.h = 600;
-            wi.gen = motor::application::graphics_generation::gen4_gl4;
-            this_t::send_window_message( this_t::create_window( wi ),
-                [ & ]( motor::application::app::window_view & wnd )
-            {
-                wnd.send_message( motor::application::show_message( { true } ) );
-                wnd.send_message( motor::application::cursor_message_t( { false } ) );
-                wnd.send_message( motor::application::vsync_message_t( { true } ) );
-            } );
-        }
-
-        {
-            motor::graphics::render_state_sets_t rss;
-            rss.depth_s.do_change = true;
-            rss.depth_s.ss.do_activate = false;
-            rss.depth_s.ss.do_depth_write = true;
-            rss.polygon_s.do_change = true;
-            rss.polygon_s.ss.do_activate = true;
-            rss.polygon_s.ss.ff = motor::graphics::front_face::clock_wise;
-            rss.polygon_s.ss.cm = motor::graphics::cull_mode::back;
-            rss.clear_s.do_change = true;
-            rss.clear_s.ss.clear_color = motor::math::vec4f_t( 0.5f, 0.9f, 0.5f, 1.0f );
-            rss.clear_s.ss.do_activate = true;
-            rss.clear_s.ss.do_color_clear = true;
-            rss.clear_s.ss.do_depth_clear = true;
-            rss.view_s.do_change = true;
-            rss.view_s.ss.do_activate = true;
-            rss.view_s.ss.vp = fb_dims;
-
-            scene_so = motor::graphics::state_object_t( "scene_render_states" );
-            scene_so.add_render_state_set( rss );
-        }
-
-        {
-            motor::graphics::render_state_sets_t rss;
-            rss.depth_s.do_change = true;
-            rss.depth_s.ss.do_activate = false;
-            rss.depth_s.ss.do_depth_write = false;
-
-            rss.polygon_s.ss.do_activate = true;
-            rss.polygon_s.ss.ff = motor::graphics::front_face::clock_wise;
-            rss.polygon_s.ss.cm = motor::graphics::cull_mode::back;
-
-            rss.clear_s.do_change = false;
-
-            fb_so = motor::graphics::state_object_t( "framebuffer_render_states" );
-            fb_so.add_render_state_set( rss );
-        }
-
-        struct vertex
-        {
-            motor::math::vec2f_t pos;
-            motor::math::vec2f_t tx;
-            motor::math::vec4f_t color;
-        };
-
-        // vertex/index buffer
-        {
-            auto vb = motor::graphics::vertex_buffer_t()
-                          .add_layout_element( motor::graphics::vertex_attribute::position,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec2 )
-                          .add_layout_element( motor::graphics::vertex_attribute::texcoord0,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec2 )
-                          .add_layout_element( motor::graphics::vertex_attribute::color0,
-                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                          .resize( 4 )
-                          .update< vertex >( [ = ]( vertex * array, size_t const ne )
-            {
-                array[ 0 ].pos = motor::math::vec2f_t( -0.5f, -0.5f );
-                array[ 1 ].pos = motor::math::vec2f_t( -0.5f, +0.5f );
-                array[ 2 ].pos = motor::math::vec2f_t( +0.5f, +0.5f );
-                array[ 3 ].pos = motor::math::vec2f_t( +0.5f, -0.5f );
-
-                array[ 0 ].tx = motor::math::vec2f_t( -0.0f, -0.0f );
-                array[ 1 ].tx = motor::math::vec2f_t( -0.0f, +1.0f );
-                array[ 2 ].tx = motor::math::vec2f_t( +1.0f, +1.0f );
-                array[ 3 ].tx = motor::math::vec2f_t( +1.0f, -0.0f );
-
-                array[ 0 ].color = motor::math::vec4f_t( 1.0f, 0.0f, 1.0f, 1.0f );
-                array[ 1 ].color = motor::math::vec4f_t( 1.0f, 0.0f, 1.0f, 1.0f );
-                array[ 2 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-                array[ 3 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
-            } );
-
-            auto ib = motor::graphics::index_buffer_t()
-                          .set_layout_element( motor::graphics::type::tuint )
-                          .resize( 6 )
-                          .update< uint_t >( []( uint_t * array, size_t const ne )
-            {
-                array[ 0 ] = 0;
-                array[ 1 ] = 1;
-                array[ 2 ] = 2;
-
-                array[ 3 ] = 0;
-                array[ 4 ] = 2;
-                array[ 5 ] = 3;
-            } );
-
-            geo_obj = motor::graphics::geometry_object_t( "quad",
-                motor::graphics::primitive_type::triangles, std::move( vb ), std::move( ib ) );
-        }
-
-        // image configuration
-        {
-            motor::graphics::image_t img =
-                motor::graphics::image_t( motor::graphics::image_t::dims_t( 100, 100 ) )
-                    .update( [ & ]( motor::graphics::image_ptr_t,
-                                 motor::graphics::image_t::dims_in_t dims, void_ptr_t data_in )
-            {
-                typedef motor::math::vector4< uint8_t > rgba_t;
-                auto * data = reinterpret_cast< rgba_t * >( data_in );
-
-                size_t const w = 5;
-
-                size_t i = 0;
-                for( size_t y = 0; y < dims.y(); ++y )
+                vertex_shader
                 {
-                    bool_t const odd = ( y / w ) & 1;
+                    in vec3_t pos : position ;
+                    in vec2_t tx : texcoord0 ;
 
-                    for( size_t x = 0; x < dims.x(); ++x )
+                    out vec4_t pos : position ;
+                    out vec2_t tx : texcoord0 ;
+
+                    void main()
                     {
-                        bool_t const even = ( x / w ) & 1;
-
-                        data[ i++ ] = even || odd ? rgba_t( 255 ) : rgba_t( 0, 0, 0, 255 );
-                        // data[ i++ ] = rgba_t(255) ;
+                        out.pos = vec4_t( in.pos, 1.0 ) ;
+                        out.tx = in.tx ;
                     }
                 }
-            } );
 
-            img_obj = motor::graphics::image_object_t( "checker_board", std::move( img ) )
-                          .set_wrap( motor::graphics::texture_wrap_mode::wrap_s,
-                              motor::graphics::texture_wrap_type::repeat )
-                          .set_wrap( motor::graphics::texture_wrap_mode::wrap_t,
-                              motor::graphics::texture_wrap_type::repeat )
-                          .set_filter( motor::graphics::texture_filter_mode::min_filter,
-                              motor::graphics::texture_filter_type::nearest )
-                          .set_filter( motor::graphics::texture_filter_mode::mag_filter,
-                              motor::graphics::texture_filter_type::nearest );
-        }
+                pixel_shader
+                {
+                    in vec2_t tx : texcoord0 ;
+                    out vec4_t color : color0 ;
 
-        // shaders
-        {
-            // msl object
-            {
-                motor::graphics::msl_object_t mslo( "msl_quad" );
+                    tex2d_t u_tex ;
+                    float_t from_target ;
 
-                mslo.add( motor::graphics::msl_api_type::msl_4_0, R"(
-                    config msl_quad
+                    void main()
                     {
-                        vertex_shader
+                        if( from_target > 0.5 )
                         {
-                            mat4_t proj : projection ;
-                            mat4_t view : view ;
-
-                            in vec3_t pos : position ;
-                            in vec2_t tx : texcoord0 ;
-
-                            out vec2_t tx : texcoord0 ;
-                            out vec4_t pos : position ;
-
-                            void main()
-                            {
-                                //vec3_t p = msl.lib_a.myfunk( vec3_t( 1.0, 1.0, 1.0 ), in.pos, vec3_t( 0.5 ) ) ;
-                                out.tx = in.tx ;
-                                out.pos = vec4_t( in.pos, 1.0 ) ; 
-                            }
+                            out.color = rt_texture( u_tex, in.tx ) ;
                         }
-
-                        pixel_shader
+                        else
                         {
-                            tex2d_t u_tex ;
-
-                            in vec2_t tx : texcoord0 ;
-                            out vec4_t color : color ;
-
-                            vec4_t u_color ;
-
-                            void main()
-                            {
-                                out.color = texture( u_tex, in.tx ) ' u_color  ;
-                            }
+                            out.color = texture( u_tex, in.tx ) ' vec4_t( 1.0, 0.25, 0.1, 1.0 ) ;
                         }
-                    } )" );
-
-                mslo.link_geometry( "quad" );
-
-                msl_obj = motor::shared( std::move( mslo ) );
+                    }
+                }
             }
+        )" );
 
-            // variable sets
-            // add variable set 0
-            {
-                motor::graphics::variable_set_t vars;
-                {
-                    auto * var = vars.data_variable< motor::math::vec4f_t >( "u_color" );
-                    var->set( motor::math::vec4f_t( 1.0f, 0.0f, 0.0f, 1.0f ) );
-                }
+        _shader->link_geometry( _quad.name() );
 
-                {
-                    auto * var = vars.data_variable< float_t >( "u_time" );
-                    var->set( 0.0f );
-                }
+        auto source = motor::shared( gfx::variable_set_t() );
+        source->texture_variable( "u_tex" )->set( _texture.name() );
+        source->data_variable< float_t >( "from_target" )->set( 0.0f );
+        _shader->add_variable_set( motor::move( source ) );
 
-                {
-                    auto * var = vars.texture_variable( "u_tex" );
-                    var->set( "checker_board" );
-                }
+        auto result = motor::shared( gfx::variable_set_t() );
+        result->texture_variable( "u_tex" )->set( _target.name() + ".0" );
+        result->data_variable< float_t >( "from_target" )->set( 1.0f );
+        _shader->add_variable_set( motor::move( result ) );
+    }
 
-                msl_obj->add_variable_set( motor::shared( std::move( vars ), "a variable set" ) );
-            }
+    void_t on_init( void_t ) noexcept override
+    {
+        auto window = motor::application::window_info_t::create(
+            100, 100, 800, 600, motor::application::graphics_generation::gen4_auto );
+        window.window_name = "Rendering into a framebuffer";
+        create_window( window );
 
-            // variable sets
-            // add variable set 1
-            {
-                motor::graphics::variable_set_t vars;
-                {
-                    auto * var = vars.data_variable< motor::math::vec4f_t >( "u_color" );
-                    var->set( motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f ) );
-                }
+        _quad = shader_quad::make_quad( 0.5f );
+        _texture = shader_quad::make_checkerboard();
 
-                {
-                    auto * var = vars.data_variable< float_t >( "u_time" );
-                    var->set( 0.0f );
-                }
+        init_passes();
+        init_shader();
+    }
 
-                {
-                    auto * var = vars.texture_variable( "u_tex" );
-                    var->set( "the_scene.0" );
-                }
-
-                msl_obj->add_variable_set( motor::shared( std::move( vars ), "a variable set" ) );
-            }
-        }
-
-        // framebuffer
+    void_t on_event( window_id_t const,
+        motor::application::window_message_listener::state_vector_cref_t events ) noexcept override
+    {
+        if( events.close_changed )
         {
-            fb_obj = motor::graphics::framebuffer_object_t( "the_scene" );
-            fb_obj.set_target( motor::graphics::color_target_type::rgba_uint_8, 1 )
-                .resize( fb_dims.z(), fb_dims.w() );
+            close();
         }
     }
 
-    virtual void_t on_event( window_id_t const wid,
-        motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
+    void_t on_first_frame(
+        window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
-        if( sv.create_changed )
-        {
-            motor::log::global_t::status( "[my_app] : window created" );
-        }
-        if( sv.close_changed )
-        {
-            motor::log::global_t::status( "[my_app] : window closed" );
-            this->close();
-        }
+        fe->configure< gfx::state_object_t >( &_scene );
+        fe->configure< gfx::state_object_t >( &_screen );
+        fe->configure< gfx::geometry_object_t >( &_quad );
+        fe->configure< gfx::image_object_t >( &_texture );
+        fe->configure< gfx::framebuffer_object_t >( &_target );
+        fe->configure< gfx::msl_object_t >( _shader );
     }
 
-    virtual void_t on_first_frame( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
+    void_t on_render( window_id_t const, frontend_t const fe, render_data_in_t ) noexcept override
     {
-        fe->configure< motor::graphics::state_object_t >( &scene_so );
-        fe->configure< motor::graphics::state_object_t >( &fb_so );
-        fe->configure< motor::graphics::geometry_object_t >( &geo_obj );
-        fe->configure< motor::graphics::image_object_t >( &img_obj );
-        fe->configure< motor::graphics::framebuffer_object_t >( &fb_obj );
-        fe->configure< motor::graphics::msl_object_t >( msl_obj );
+        backend_t::render_detail_t detail;
+
+        // Draw the checkerboard into the first color attachment.
+        detail.varset = 0;
+        fe->use( &_target );
+        fe->push( &_scene );
+        fe->render( _shader, detail );
+        fe->pop( backend_t::pop_type::render_state );
+        fe->unuse( backend_t::unuse_type::framebuffer );
+
+        // Sample that attachment on the same quad in the window.
+        detail.varset = 1;
+        fe->push( &_screen );
+        fe->render( _shader, detail );
+        fe->pop( backend_t::pop_type::render_state );
     }
 
-    virtual void_t on_render( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
+    void_t on_shutdown( void_t ) noexcept override
     {
-        // render
-        {
-            fe->use( &fb_obj );
-            fe->push( &scene_so );
-            {
-                motor::graphics::gen4::backend_t::render_detail_t detail;
-                detail.start = 0;
-                // detail.num_elems = 3 ;
-                detail.varset = 0;
-                fe->render( msl_obj, detail );
-            }
-            fe->pop( motor::graphics::gen4::backend::pop_type::render_state );
-            fe->unuse( motor::graphics::gen4::backend::unuse_type::framebuffer );
-
-            fe->push( &fb_so );
-            {
-                motor::graphics::gen4::backend_t::render_detail_t detail;
-                detail.varset = 1;
-                fe->render( msl_obj, detail );
-            }
-            fe->pop( motor::graphics::gen4::backend::pop_type::render_state );
-            fe->fence( [ = ]( motor::graphics::gen4::frontend::fence_phase const )
-            {
-                // motor::log::global_t::status("fence hit") ;
-            } );
-        }
-    }
-
-    virtual void_t on_shutdown( void_t ) noexcept
-    {
-        motor::release( motor::move( msl_obj ) );
+        motor::release( motor::move( _shader ) );
     }
 };
-} // namespace this_file
+} // namespace
 
-int main( int argc, char ** argv )
+int_t main( void_t )
 {
-    using namespace motor::core::types;
-
-    motor::application::carrier_mtr_t carrier =
-        motor::platform::global_t::create_carrier( motor::shared( this_file::my_app() ) );
-
-    auto const ret = carrier->exec();
-
-    motor::release( motor::move( carrier ) );
-
-    motor::concurrent::global::deinit();
-    motor::log::global::deinit();
-    motor::memory::global::dump_to_std();
-
-    return ret;
+    return motor::platform::global_t::create_and_exec< framebuffer_app >();
 }
