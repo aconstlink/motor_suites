@@ -14,144 +14,157 @@
 
 namespace this_file
 {
-    using namespace motor::core::types ;
+using namespace motor::core::types;
 
-    class my_app : public motor::application::app
+class my_app : public motor::application::app
+{
+    motor_this_typedefs( my_app );
+
+    motor::math::vec4ui_t fb_dims = motor::math::vec4ui_t( 0, 0, 1920, 1080 );
+
+    motor::graphics::state_object_t scene_so;
+    motor::graphics::geometry_object_t geo_obj;
+
+    motor::graphics::shader_object_t sh_obj;
+    motor::graphics::shader_object_t sh_so_obj;
+
+    // capture and bind streamed out geometry
+    motor::graphics::streamout_object_t so_obj;
+
+    // render object : doing stream out
+    motor::graphics::render_object_t ro_so_obj;
+
+    // render object : rendering original geometry
+    motor::graphics::render_object_t ro_orig_obj;
+
+    virtual void_t on_init( void_t ) noexcept
     {
-        motor_this_typedefs( my_app ) ;
-
-        motor::math::vec4ui_t fb_dims = motor::math::vec4ui_t( 0, 0, 1920, 1080 ) ;
-
-        motor::graphics::state_object_t scene_so ;
-        motor::graphics::geometry_object_t geo_obj ;
-
-        motor::graphics::shader_object_t sh_obj ;
-        motor::graphics::shader_object_t sh_so_obj ;
-
-        // capture and bind streamed out geometry
-        motor::graphics::streamout_object_t so_obj ;
-
-        // render object : doing stream out
-        motor::graphics::render_object_t ro_so_obj ;
-
-        // render object : rendering original geometry
-        motor::graphics::render_object_t ro_orig_obj ;
-
-
-        virtual void_t on_init( void_t ) noexcept
         {
+            motor::application::window_info_t wi;
+            wi.x = 100;
+            wi.y = 100;
+            wi.w = 800;
+            wi.h = 600;
+            wi.gen = motor::application::graphics_generation::gen4_auto;
+
+            this_t::send_window_message( this_t::create_window( wi ),
+                [ & ]( motor::application::app::window_view & wnd )
             {
-                motor::application::window_info_t wi ;
-                wi.x = 100 ;
-                wi.y = 100 ;
-                wi.w = 800 ;
-                wi.h = 600 ;
-                wi.gen = motor::application::graphics_generation::gen4_auto ;
-                
-                this_t::send_window_message( this_t::create_window( wi ), [&]( motor::application::app::window_view & wnd )
-                {
-                    wnd.send_message( motor::application::show_message( { true } ) ) ;
-                    wnd.send_message( motor::application::vsync_message_t( { true } ) ) ;
-                } ) ;
-            }
+                wnd.send_message( motor::application::show_message( { true } ) );
+                wnd.send_message( motor::application::vsync_message_t( { true } ) );
+            } );
+        }
 
+        {
+            motor::application::window_info_t wi;
+            wi.x = 900;
+            wi.y = 100;
+            wi.w = 800;
+            wi.h = 600;
+            wi.gen = motor::application::graphics_generation::gen4_gl4;
+            this_t::send_window_message( this_t::create_window( wi ),
+                [ & ]( motor::application::app::window_view & wnd )
             {
-                motor::application::window_info_t wi ;
-                wi.x = 900 ;
-                wi.y = 100 ;
-                wi.w = 800 ;
-                wi.h = 600 ;
-                wi.gen = motor::application::graphics_generation::gen4_gl4 ;
-                this_t::send_window_message( this_t::create_window( wi ), [&]( motor::application::app::window_view & wnd )
-                {
-                    wnd.send_message( motor::application::show_message( { true } ) ) ;
-                    wnd.send_message( motor::application::vsync_message_t( { true } ) ) ;
-                } ) ;
-            }
+                wnd.send_message( motor::application::show_message( { true } ) );
+                wnd.send_message( motor::application::vsync_message_t( { true } ) );
+            } );
+        }
 
+        {
+            motor::graphics::render_state_sets_t rss;
+
+            rss.depth_s.do_change = true;
+            rss.depth_s.ss.do_activate = true;
+            rss.depth_s.ss.do_depth_write = true;
+
+            rss.polygon_s.do_change = true;
+            rss.polygon_s.ss.do_activate = true;
+            rss.polygon_s.ss.ff = motor::graphics::front_face::counter_clock_wise;
+            rss.polygon_s.ss.cm = motor::graphics::cull_mode::back;
+            rss.polygon_s.ss.fm = motor::graphics::fill_mode::fill;
+
+            rss.clear_s.do_change = true;
+            rss.clear_s.ss.do_activate = true;
+            rss.clear_s.ss.clear_color = motor::math::vec4f_t( 0.4f, 0.4f, 0.0f, 1.0f );
+            rss.clear_s.ss.do_color_clear = true;
+            rss.clear_s.ss.do_depth_clear = true;
+
+            rss.view_s.do_change = true;
+            rss.view_s.ss.do_activate = true;
+            rss.view_s.ss.vp = fb_dims;
+
+            scene_so = motor::graphics::state_object_t( "scene_render_states" );
+            scene_so.add_render_state_set( rss );
+        }
+
+        // geometry configuration
+        {
+            struct vertex
             {
-                motor::graphics::render_state_sets_t rss ;
+                motor::math::vec4f_t pos;
+                motor::math::vec4f_t color;
+            };
 
-                rss.depth_s.do_change = true ;
-                rss.depth_s.ss.do_activate = true ;
-                rss.depth_s.ss.do_depth_write = true ;
-
-                rss.polygon_s.do_change = true ;
-                rss.polygon_s.ss.do_activate = true ;
-                rss.polygon_s.ss.ff = motor::graphics::front_face::counter_clock_wise ;
-                rss.polygon_s.ss.cm = motor::graphics::cull_mode::back ;
-                rss.polygon_s.ss.fm = motor::graphics::fill_mode::fill ;
-                   
-                rss.clear_s.do_change = true ;
-                rss.clear_s.ss.do_activate = true ;
-                rss.clear_s.ss.clear_color = motor::math::vec4f_t(0.4f,0.4f,0.0f,1.0f) ;
-                rss.clear_s.ss.do_color_clear = true ;
-                rss.clear_s.ss.do_depth_clear = true ;
-
-                rss.view_s.do_change = true ;
-                rss.view_s.ss.do_activate = true ;
-                rss.view_s.ss.vp = fb_dims ;
-
-                scene_so = motor::graphics::state_object_t( "scene_render_states" ) ;
-                scene_so.add_render_state_set( rss ) ;
-            }
-
-            // geometry configuration
+            auto vb = motor::graphics::vertex_buffer_t()
+                          .add_layout_element( motor::graphics::vertex_attribute::position,
+                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
+                          .add_layout_element( motor::graphics::vertex_attribute::color0,
+                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
+                          .resize( 4 )
+                          .update< vertex >( [ = ]( vertex * array, size_t const ne )
             {
-                struct vertex { motor::math::vec4f_t pos ; motor::math::vec4f_t color ; } ;
+                array[ 0 ].pos = motor::math::vec4f_t( -0.5f, -0.5f, 0.0f, 1.0f );
+                array[ 1 ].pos = motor::math::vec4f_t( -0.5f, +0.5f, 0.0f, 1.0f );
+                array[ 2 ].pos = motor::math::vec4f_t( +0.5f, +0.5f, 0.0f, 1.0f );
+                array[ 3 ].pos = motor::math::vec4f_t( +0.5f, -0.5f, 0.0f, 1.0f );
 
-                auto vb = motor::graphics::vertex_buffer_t()
-                    .add_layout_element( motor::graphics::vertex_attribute::position, motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                    .add_layout_element( motor::graphics::vertex_attribute::color0, motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                    .resize( 4 ).update<vertex>( [=] ( vertex* array, size_t const ne )
-                {
-                    array[ 0 ].pos = motor::math::vec4f_t( -0.5f, -0.5f, 0.0f, 1.0f ) ;
-                    array[ 1 ].pos = motor::math::vec4f_t( -0.5f, +0.5f, 0.0f, 1.0f ) ;
-                    array[ 2 ].pos = motor::math::vec4f_t( +0.5f, +0.5f, 0.0f, 1.0f ) ;
-                    array[ 3 ].pos = motor::math::vec4f_t( +0.5f, -0.5f, 0.0f, 1.0f ) ;
+                array[ 0 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
+                array[ 1 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
+                array[ 2 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
+                array[ 3 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f );
+            } );
 
-                    array[ 0 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f ) ;
-                    array[ 1 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f ) ;
-                    array[ 2 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f ) ;
-                    array[ 3 ].color = motor::math::vec4f_t( 1.0f, 1.0f, 1.0f, 1.0f ) ;
-                } );
-
-                auto ib = motor::graphics::index_buffer_t().
-                    set_layout_element( motor::graphics::type::tuint ).resize( 6 ).
-                    update<uint_t>( [] ( uint_t* array, size_t const ne )
-                {
-                    array[ 0 ] = 0 ;
-                    array[ 1 ] = 1 ;
-                    array[ 2 ] = 2 ;
-
-                    array[ 3 ] = 0 ;
-                    array[ 4 ] = 2 ;
-                    array[ 5 ] = 3 ;
-                } ) ;
-
-                geo_obj = motor::graphics::geometry_object_t( "quad",
-                    motor::graphics::primitive_type::triangles, std::move( vb ), std::move( ib ) ) ;
-            }
-
-            // stream out object configuration
+            auto ib = motor::graphics::index_buffer_t()
+                          .set_layout_element( motor::graphics::type::tuint )
+                          .resize( 6 )
+                          .update< uint_t >( []( uint_t * array, size_t const ne )
             {
-                auto vb = motor::graphics::vertex_buffer_t()
-                    .add_layout_element( motor::graphics::vertex_attribute::position, motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
-                    .add_layout_element( motor::graphics::vertex_attribute::color0, motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 ) ;
+                array[ 0 ] = 0;
+                array[ 1 ] = 1;
+                array[ 2 ] = 2;
 
+                array[ 3 ] = 0;
+                array[ 4 ] = 2;
+                array[ 5 ] = 3;
+            } );
 
-                so_obj = motor::graphics::streamout_object_t( "compute", std::move( vb ) ).resize( 1000 ) ;
-            }
+            geo_obj = motor::graphics::geometry_object_t( "quad",
+                motor::graphics::primitive_type::triangles, std::move( vb ), std::move( ib ) );
+        }
 
-            // shader configuration
+        // stream out object configuration
+        {
+            auto vb = motor::graphics::vertex_buffer_t()
+                          .add_layout_element( motor::graphics::vertex_attribute::position,
+                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 )
+                          .add_layout_element( motor::graphics::vertex_attribute::color0,
+                              motor::graphics::type::tfloat, motor::graphics::type_struct::vec4 );
+
+            so_obj =
+                motor::graphics::streamout_object_t( "compute", std::move( vb ) ).resize( 1000 );
+        }
+
+        // shader configuration
+        {
+            motor::graphics::shader_object_t sc( "render_original" );
+
+            // shaders : ogl 3.1
             {
-                motor::graphics::shader_object_t sc( "render_original" ) ;
+                motor::graphics::shader_set_t ss =
+                    motor::graphics::shader_set_t()
+                        .
 
-                // shaders : ogl 3.1
-                {
-                    motor::graphics::shader_set_t ss = motor::graphics::shader_set_t().
-
-                        set_vertex_shader( motor::graphics::shader_t( R"(
+                    set_vertex_shader( motor::graphics::shader_t( R"(
                             #version 140
                             in vec4 in_pos ;
                             in vec4 in_color ;
@@ -162,9 +175,10 @@ namespace this_file
                                 var_color = in_color ;
                                 gl_Position = in_pos * vec4(0.5, 0.5, 1.0, 1.0) ;
 
-                            } )" ) ).
+                            } )" ) )
+                        .
 
-                        set_pixel_shader( motor::graphics::shader_t( R"(
+                    set_pixel_shader( motor::graphics::shader_t( R"(
                             #version 140
                             #extension GL_ARB_separate_shader_objects : enable
                             #extension GL_ARB_explicit_attrib_location : enable
@@ -175,16 +189,18 @@ namespace this_file
                             void main()
                             {
                                 out_color = var_color ;
-                            } )" ) ) ;
+                            } )" ) );
 
-                    sc.insert( motor::graphics::shader_api_type::glsl_4_0, std::move( ss ) ) ;
-                }
+                sc.insert( motor::graphics::shader_api_type::glsl_4_0, std::move( ss ) );
+            }
 
-                // shaders : es 3.0
-                {
-                    motor::graphics::shader_set_t ss = motor::graphics::shader_set_t().
+            // shaders : es 3.0
+            {
+                motor::graphics::shader_set_t ss =
+                    motor::graphics::shader_set_t()
+                        .
 
-                        set_vertex_shader( motor::graphics::shader_t( R"(
+                    set_vertex_shader( motor::graphics::shader_t( R"(
                             #version 320 es
                             in vec4 in_pos ;
                             in vec4 in_color ;
@@ -195,9 +211,10 @@ namespace this_file
                                 var_color = in_color * vec4(0.5, 0.5, 1.0, 1.0) ;
                                 gl_Position = vec4( in_pos  ) ;
 
-                            } )" ) ).
+                            } )" ) )
+                        .
 
-                        set_pixel_shader( motor::graphics::shader_t( R"(
+                    set_pixel_shader( motor::graphics::shader_t( R"(
                             #version 320 es
                             precision mediump int ;
                             precision mediump float ;
@@ -209,14 +226,16 @@ namespace this_file
                             void main()
                             {
                                 out_color = var_color ;
-                            } )" ) ) ;
+                            } )" ) );
 
-                    sc.insert( motor::graphics::shader_api_type::glsles_3_0, std::move( ss ) ) ;
-                }
+                sc.insert( motor::graphics::shader_api_type::glsles_3_0, std::move( ss ) );
+            }
 
-                // shaders : hlsl 11(5.0)
-                {
-                    motor::graphics::shader_set_t ss = motor::graphics::shader_set_t().
+            // shaders : hlsl 11(5.0)
+            {
+                motor::graphics::shader_set_t ss =
+                    motor::graphics::shader_set_t()
+                        .
 
                     set_vertex_shader( motor::graphics::shader_t( R"(
                         cbuffer ConstantBuffer : register( b0 ) 
@@ -242,7 +261,8 @@ namespace this_file
                             output.pos = input.in_pos * float4(0.5, 0.5, 1.0, 1.0) ;
                             output.col = input.in_color ;
                             return output;
-                        } )" ) ).
+                        } )" ) )
+                        .
 
                     set_pixel_shader( motor::graphics::shader_t( R"(
 
@@ -258,33 +278,37 @@ namespace this_file
                         float4 PS( VS_OUTPUT input ) : SV_Target0
                         {
                             return input.col ;
-                        } )" ) ) ;
+                        } )" ) );
 
-                    sc.insert( motor::graphics::shader_api_type::hlsl_5_0, std::move( ss ) ) ;
-                }
-
-                // configure more details
-                {
-                    sc.shader_bindings()
-                        .add_vertex_input_binding( motor::graphics::vertex_attribute::position, "in_pos" )
-                        .add_vertex_input_binding( motor::graphics::vertex_attribute::color0, "in_color" )
-                        .add_variable_binding( motor::graphics::binding_point::world_matrix, "u_world" )
-                        .add_variable_binding( motor::graphics::binding_point::view_matrix, "u_view" )
-                        .add_variable_binding( motor::graphics::binding_point::projection_matrix, "u_proj" ) ;
-                }
-
-                sh_obj = std::move( sc ) ;
+                sc.insert( motor::graphics::shader_api_type::hlsl_5_0, std::move( ss ) );
             }
 
-            // shader configuration
+            // configure more details
             {
-                motor::graphics::shader_object_t sc( "stream_out" ) ;
+                sc.shader_bindings()
+                    .add_vertex_input_binding(
+                        motor::graphics::vertex_attribute::position, "in_pos" )
+                    .add_vertex_input_binding(
+                        motor::graphics::vertex_attribute::color0, "in_color" )
+                    .add_variable_binding( motor::graphics::binding_point::world_matrix, "u_world" )
+                    .add_variable_binding( motor::graphics::binding_point::view_matrix, "u_view" )
+                    .add_variable_binding(
+                        motor::graphics::binding_point::projection_matrix, "u_proj" );
+            }
 
-                // shaders : ogl 3.1
-                {
-                    motor::graphics::shader_set_t ss = motor::graphics::shader_set_t().
+            sh_obj = std::move( sc );
+        }
 
-                        set_vertex_shader( motor::graphics::shader_t( R"(
+        // shader configuration
+        {
+            motor::graphics::shader_object_t sc( "stream_out" );
+
+            // shaders : ogl 3.1
+            {
+                motor::graphics::shader_set_t ss =
+                    motor::graphics::shader_set_t().
+
+                    set_vertex_shader( motor::graphics::shader_t( R"(
                             #version 140
                             in vec4 in_pos ;
                             in vec4 in_color ;
@@ -297,16 +321,17 @@ namespace this_file
                                 float t = u_ani * 3.14526 * 2.0 ;
                                 out_pos = in_pos + vec4( 0.02 *cos(t), 0.02 *sin(t), 0.0, 0.0 ) ;
                                 out_col = vec4( 1.0, 1.0, 0.0, 1.0 ) * in_color ;
-                            } )" ) ) ;
+                            } )" ) );
 
-                    sc.insert( motor::graphics::shader_api_type::glsl_4_0, std::move( ss ) ) ;
-                }
+                sc.insert( motor::graphics::shader_api_type::glsl_4_0, std::move( ss ) );
+            }
 
-                // shaders : es 3.0
-                {
-                    motor::graphics::shader_set_t ss = motor::graphics::shader_set_t().
+            // shaders : es 3.0
+            {
+                motor::graphics::shader_set_t ss =
+                    motor::graphics::shader_set_t().
 
-                        set_vertex_shader( motor::graphics::shader_t( R"(
+                    set_vertex_shader( motor::graphics::shader_t( R"(
                             #version 300 es
                             precision mediump int ;
                             in vec4 in_pos ;
@@ -320,16 +345,17 @@ namespace this_file
                                 float t = u_ani * 3.14526 * 2.0 ;
                                 out_pos = in_pos + vec4( 0.02 *cos(t), 0.02 *sin(t), 0.0, 0.0 ) ;
                                 out_col = vec4( 1.0, 1.0, 0.0, 1.0 ) ;
-                            } )" ) ) ;
+                            } )" ) );
 
-                    sc.insert( motor::graphics::shader_api_type::glsles_3_0, std::move( ss ) ) ;
-                }
+                sc.insert( motor::graphics::shader_api_type::glsles_3_0, std::move( ss ) );
+            }
 
-                // shaders : hlsl 11(5.0)
-                {
-                    motor::graphics::shader_set_t ss = motor::graphics::shader_set_t().
+            // shaders : hlsl 11(5.0)
+            {
+                motor::graphics::shader_set_t ss =
+                    motor::graphics::shader_set_t().
 
-                        set_vertex_shader( motor::graphics::shader_t( R"(
+                    set_vertex_shader( motor::graphics::shader_t( R"(
                             cbuffer ConstantBuffer : register( b0 ) 
                             {
                                 float u_ani ;
@@ -354,165 +380,173 @@ namespace this_file
                                 output.out_pos = input.in_pos + float4( 0.02 *cos(t), 0.02 *sin(t), 0.0, 0.0 ) ;
                                 output.out_col = float4( 1.0, 1.0, 0.0, 1.0 ) ;
                                 return output;
-                            } )" ) ) ;
+                            } )" ) );
 
-                    sc.insert( motor::graphics::shader_api_type::hlsl_5_0, std::move( ss ) ) ;
-                }
-
-                // configure more details
-                {
-                    sc.shader_bindings()
-                        .add_vertex_input_binding( motor::graphics::vertex_attribute::position, "in_pos" )
-                        .add_vertex_input_binding( motor::graphics::vertex_attribute::color0, "in_color" )
-                        .add_vertex_output_binding( motor::graphics::vertex_attribute::position, "out_pos" )
-                        .add_vertex_output_binding( motor::graphics::vertex_attribute::color0, "out_col" ) ;
-                    
-                    sc.set_streamout_mode( motor::graphics::streamout_mode::interleaved ) ;
-                }
-
-                sh_so_obj = std::move( sc ) ;
+                sc.insert( motor::graphics::shader_api_type::hlsl_5_0, std::move( ss ) );
             }
-            
-            // the original geometry render object
+
+            // configure more details
             {
-                motor::graphics::render_object_t rc = motor::graphics::render_object_t( "quad" ) ;
+                sc.shader_bindings()
+                    .add_vertex_input_binding(
+                        motor::graphics::vertex_attribute::position, "in_pos" )
+                    .add_vertex_input_binding(
+                        motor::graphics::vertex_attribute::color0, "in_color" )
+                    .add_vertex_output_binding(
+                        motor::graphics::vertex_attribute::position, "out_pos" )
+                    .add_vertex_output_binding(
+                        motor::graphics::vertex_attribute::color0, "out_col" );
 
-                {
-                    rc.link_geometry( "quad", "compute" ) ;
-                    rc.link_shader( "render_original" ) ;
-                }
-
-                // add variable set 0
-                {
-                    motor::graphics::variable_set_t vars ;
-                    {}
-                    rc.add_variable_set( motor::shared( std::move( vars ) ) ) ;
-                }
-
-                ro_orig_obj = std::move( rc ) ;
+                sc.set_streamout_mode( motor::graphics::streamout_mode::interleaved );
             }
 
-            // the stream out render object
-            {
-                motor::graphics::render_object_t rc = motor::graphics::render_object_t( "stream_out" ) ;
-
-                {
-                    rc.link_geometry( "quad", "compute" ) ;
-                    rc.link_shader( "stream_out" ) ;
-                }
-
-                // add variable set
-                {
-                    motor::graphics::variable_set_t vars ;
-                    {}
-                    rc.add_variable_set( motor::shared( std::move( vars ) ) ) ;
-                }
-                ro_so_obj = std::move( rc ) ;
-            }
+            sh_so_obj = std::move( sc );
         }
 
-        virtual void_t on_event( window_id_t const wid, 
-                motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
+        // the original geometry render object
         {
-            if( sv.create_changed )
-            {
-                motor::log::global_t::status("[my_app] : window created") ;
-            }
-            if( sv.close_changed )
-            {
-                motor::log::global_t::status("[my_app] : window closed") ;
-                this->close() ;
-            }
-            if( sv.resize_changed )
-            {
-                fb_dims = motor::math::vec4ui_t( uint_t(sv.resize_msg.x), uint_t(sv.resize_msg.y), 
-                    uint_t(sv.resize_msg.w), uint_t(sv.resize_msg.h) ) ;
-            }
-        }
+            motor::graphics::render_object_t rc = motor::graphics::render_object_t( "quad" );
 
-        virtual void_t on_first_frame( this_t::window_id_t const wid, motor::graphics::gen4::frontend_ptr_t fe,
-            motor::application::app::render_data_in_t ) noexcept
-        {
-            fe->configure<motor::graphics::state_object_t>( &scene_so ) ;
-            fe->configure<motor::graphics::geometry_object_t>( &geo_obj ) ;
-            fe->configure<motor::graphics::streamout_object_t>( &so_obj ) ;
-            fe->configure<motor::graphics::shader_object_t>( &sh_obj ) ;
-            fe->configure<motor::graphics::shader_object_t>( &sh_so_obj ) ;
-            fe->configure<motor::graphics::render_object_t>( &ro_so_obj ) ;
-            fe->configure<motor::graphics::render_object_t>( &ro_orig_obj ) ;
-
-            // do initial streamout pass
-            // in order to fill the buffer
             {
-                fe->use( &so_obj ) ;
-                fe->render( &ro_so_obj, motor::graphics::gen4::backend::render_detail_t() ) ;
-                fe->unuse( motor::graphics::gen4::backend::unuse_type::streamout ) ;
+                rc.link_geometry( "quad", "compute" );
+                rc.link_shader( "render_original" );
             }
-        }
 
-        virtual void_t on_render( this_t::window_id_t const wid, motor::graphics::gen4::frontend_ptr_t fe,
-            motor::application::app::render_data_in_t rd ) noexcept
-        {
-            // do stream out
+            // add variable set 0
             {
-                fe->use( &so_obj ) ;
+                motor::graphics::variable_set_t vars;
                 {
-                    motor::graphics::gen4::backend_t::render_detail_t detail ;
-                    detail.feed_from_streamout = true ;
-                    fe->render( &ro_so_obj, detail ) ;
                 }
-                fe->unuse( motor::graphics::gen4::backend::unuse_type::streamout ) ;
+                rc.add_variable_set( motor::shared( std::move( vars ) ) );
             }
 
-            // matrix variables here
-
-            static float_t max_time = 2.0f ;
-            static float_t time = 0.0f ;
-            time += rd.sec_dt ;
-            if( time > max_time ) time = 0.0f ;
-            ro_so_obj.for_each( [&] ( size_t const i, motor::graphics::render_object_t::variable_set_cref_t vs )
-            {
-                {
-                    auto * var = vs.vs->data_variable<motor::math::float_t>("u_ani") ;
-                    var->set( time / max_time ) ;
-                }
-            } ) ;
-
-            #if 1
-            // render original from geometry
-            {
-                motor::graphics::gen4::backend_t::render_detail_t detail ;
-                detail.feed_from_streamout = false ;
-                fe->render( &ro_orig_obj, detail ) ;
-            }
-            #endif
-            // render streamed out
-            {
-                motor::graphics::gen4::backend_t::render_detail_t detail ;
-                detail.feed_from_streamout = true ;
-                fe->render( &ro_orig_obj, detail ) ;
-            }
+            ro_orig_obj = std::move( rc );
         }
 
-        virtual void_t on_shutdown( void_t ) noexcept {}
-    };
-}
+        // the stream out render object
+        {
+            motor::graphics::render_object_t rc = motor::graphics::render_object_t( "stream_out" );
+
+            {
+                rc.link_geometry( "quad", "compute" );
+                rc.link_shader( "stream_out" );
+            }
+
+            // add variable set
+            {
+                motor::graphics::variable_set_t vars;
+                {
+                }
+                rc.add_variable_set( motor::shared( std::move( vars ) ) );
+            }
+            ro_so_obj = std::move( rc );
+        }
+    }
+
+    virtual void_t on_event( window_id_t const wid,
+        motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
+    {
+        if( sv.create_changed )
+        {
+            motor::log::global_t::status( "[my_app] : window created" );
+        }
+        if( sv.close_changed )
+        {
+            motor::log::global_t::status( "[my_app] : window closed" );
+            this->close();
+        }
+        if( sv.resize_changed )
+        {
+            fb_dims = motor::math::vec4ui_t( uint_t( sv.resize_msg.x ), uint_t( sv.resize_msg.y ),
+                uint_t( sv.resize_msg.w ), uint_t( sv.resize_msg.h ) );
+        }
+    }
+
+    virtual void_t on_first_frame( this_t::window_id_t const wid,
+        motor::graphics::gen4::frontend_ptr_t fe,
+        motor::application::app::render_data_in_t ) noexcept
+    {
+        fe->configure< motor::graphics::state_object_t >( &scene_so );
+        fe->configure< motor::graphics::geometry_object_t >( &geo_obj );
+        fe->configure< motor::graphics::streamout_object_t >( &so_obj );
+        fe->configure< motor::graphics::shader_object_t >( &sh_obj );
+        fe->configure< motor::graphics::shader_object_t >( &sh_so_obj );
+        fe->configure< motor::graphics::render_object_t >( &ro_so_obj );
+        fe->configure< motor::graphics::render_object_t >( &ro_orig_obj );
+
+        // do initial streamout pass
+        // in order to fill the buffer
+        {
+            fe->use( &so_obj );
+            fe->render( &ro_so_obj, motor::graphics::gen4::backend::render_detail_t() );
+            fe->unuse( motor::graphics::gen4::backend::unuse_type::streamout );
+        }
+    }
+
+    virtual void_t on_render( this_t::window_id_t const wid,
+        motor::graphics::gen4::frontend_ptr_t fe,
+        motor::application::app::render_data_in_t rd ) noexcept
+    {
+        // do stream out
+        {
+            fe->use( &so_obj );
+            {
+                motor::graphics::gen4::backend_t::render_detail_t detail;
+                detail.feed_from_streamout = true;
+                fe->render( &ro_so_obj, detail );
+            }
+            fe->unuse( motor::graphics::gen4::backend::unuse_type::streamout );
+        }
+
+        // matrix variables here
+
+        static float_t max_time = 2.0f;
+        static float_t time = 0.0f;
+        time += rd.sec_dt;
+        if( time > max_time ) time = 0.0f;
+        ro_so_obj.for_each(
+            [ & ]( size_t const i, motor::graphics::render_object_t::variable_set_cref_t vs )
+        {
+            {
+                auto * var = vs.vs->data_variable< motor::math::float_t >( "u_ani" );
+                var->set( time / max_time );
+            }
+        } );
+
+#if 1
+        // render original from geometry
+        {
+            motor::graphics::gen4::backend_t::render_detail_t detail;
+            detail.feed_from_streamout = false;
+            fe->render( &ro_orig_obj, detail );
+        }
+#endif
+        // render streamed out
+        {
+            motor::graphics::gen4::backend_t::render_detail_t detail;
+            detail.feed_from_streamout = true;
+            fe->render( &ro_orig_obj, detail );
+        }
+    }
+
+    virtual void_t on_shutdown( void_t ) noexcept {}
+};
+} // namespace this_file
 
 int main( int argc, char ** argv )
 {
-    using namespace motor::core::types ;
+    using namespace motor::core::types;
 
-    motor::application::carrier_mtr_t carrier = motor::platform::global_t::create_carrier(
-        motor::shared( this_file::my_app() ) ) ;
-    
-    auto const ret = carrier->exec() ;
-    
-    motor::release( motor::move( carrier ) ) ;
-    
-    motor::concurrent::global::deinit() ;
-    motor::log::global::deinit() ;
-    motor::memory::global::dump_to_std() ;
+    motor::application::carrier_mtr_t carrier =
+        motor::platform::global_t::create_carrier( motor::shared( this_file::my_app() ) );
 
+    auto const ret = carrier->exec();
 
-    return ret ;
+    motor::release( motor::move( carrier ) );
+
+    motor::concurrent::global::deinit();
+    motor::log::global::deinit();
+    motor::memory::global::dump_to_std();
+
+    return ret;
 }
