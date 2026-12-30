@@ -1,66 +1,79 @@
+#include "io_test.hpp"
 
 #include <motor/io/database.h>
-#include <motor/log/global.h>
 
-using namespace motor::core::types ;
+using namespace motor::core::types;
 
-//
-// this test packs a motor database file from a file system working directory
-// and for a few seconds, the data monitor can be tested by saving files in the working dir.
-//
-int main( int argc, char ** argv )
+namespace
 {
-    // 1. start database
-    // 2. pack it
+namespace io = motor::io;
+
+bool_t test_database_pack( io::path_cref_t root )
+{
+    io::location_t const title( "title.txt" );
+    io::location_t const level( "levels.first.txt" );
+
+    constexpr std::string_view packed_title = "Original";
+    constexpr std::string_view packed_level = "First level in the archive";
+    constexpr std::string_view local_title = "Local title";
+
+    // The database indexes the source files and their sizes at construction.
+    auto const source = root / "source";
+    auto write_title =
+        io::global_t::store( source / "title.txt", packed_title.data(), packed_title.size() );
+    if( !io_test::stored( write_title ) )
     {
-        motor::io::database db( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
-
-        motor::string_t txt("Store before pack") ;
-        {
-            db.store( motor::io::location_t( "some_info2.txt" ), txt.c_str(), txt.size() ).wait_for_operation( [=]( motor::io::result const res )
-            {
-                motor::log::global_t::status( "before pack store result: " + motor::io::to_string(res) ) ;
-            } ) ;
-        }
-
-        db.pack() ;
-
-        {
-            motor::string_t txt2("Store after pack") ;
-            {
-                db.store( motor::io::location_t( "some_info2.txt" ), txt.c_str(), txt.size() ).wait_for_operation( [=]( motor::io::result const res )
-                {
-                    motor::log::global_t::status( "after pack store result: " + motor::io::to_string(res) ) ;
-                } ) ;
-            }
-        }
-
-        db.dump_to_std() ;
+        return io_test::fail( "Could not write the source title." );
     }
 
-    #if 0
-    motor::io::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
-    #endif
-
-    // read from packed database
+    auto write_level = io::global_t::store(
+        source / "levels" / "first.txt", packed_level.data(), packed_level.size() );
+    if( !io_test::stored( write_level ) )
     {
-        motor::io::database db( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
+        return io_test::fail( "Could not write the source level." );
+    }
+
+    {
+        io::database_t db( root, "source", "data" );
+        if( !db.pack() )
         {
-            db.load( motor::io::location_t( "some_info2.txt" ) ).wait_for_operation( [&] ( char_cptr_t data, size_t const sib, motor::io::result const )
-            {
-                motor::log::global_t::status( "********************************" ) ;
-                motor::log::global_t::status( "Loaded: " + motor::string_t( data, sib ) ) ;
-            } ) ;
+            return io_test::fail( "Could not pack the source files." );
         }
     }
 
-    #if 1
-    motor::io::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
-    #endif
+    // The empty working directory forces both reads to come from data.mdb.
+    {
+        io::database_t db( root, "working", "data" );
+        if( !io_test::expect_data( db.load( title ), packed_title ) ||
+            !io_test::expect_data( db.load( level ), packed_level ) )
+        {
+            return io_test::fail( "The packed files do not match their source data." );
+        }
 
-    return 0 ;
+        auto write_local = db.store( title, local_title.data(), local_title.size() );
+        if( !io_test::stored( write_local ) )
+        {
+            return io_test::fail( "Could not write the local title." );
+        }
+    }
+
+    // On reopening, only the title should come from the working directory.
+    io::database_t db( root, "working", "data" );
+    if( !io_test::expect_data( db.load( title ), local_title ) )
+    {
+        return io_test::fail( "The local title did not override the packed title." );
+    }
+
+    if( !io_test::expect_data( db.load( level ), packed_level ) )
+    {
+        return io_test::fail( "The level should still be loaded from the archive." );
+    }
+
+    return true;
+}
+} // namespace
+
+int_t main( void_t )
+{
+    return io_test::run( test_database_pack );
 }

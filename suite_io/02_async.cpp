@@ -1,66 +1,49 @@
+#include "io_test.hpp"
 
-#include <motor/io/global.h>
-#include <motor/log/global.h>
+#include <future>
 
-#include <chrono>
+using namespace motor::core::types;
 
-using namespace motor::core::types ;
-
-// start operations async and wait for it.
-int main( int argc, char ** argv )
+namespace
 {
-    motor::io::system_t::load_handle_t h1 ;
-    motor::io::system_t::store_handle_t h2 ;
-    motor::io::system_t::load_handle_t h3 ;
+bool_t test_async( motor::io::path_cref_t root )
+{
+    namespace io = motor::io;
 
-    // #1 load some data
+    auto const source = io::path_t( DATAPATH ) / "some_info.txt";
+    auto const destination = root / "async.txt";
+    std::string_view constexpr text = "Written asynchronously";
+
+    auto read = io::global_t::load( source, std::launch::async );
+    auto write = io::global_t::store( destination, text.data(), text.size(), std::launch::async );
+
+    // Complete both operations even if the first one fails.
+    bool_t const ready = read.can_wait() && write.can_wait();
+    bool_t const loaded = io_test::expect_data( read, "file content hello world" );
+    bool_t const stored = io_test::stored( write );
+
+    if( !ready || read.can_wait() || write.can_wait() )
     {
-        motor::io::path_t const p = motor::string_t( DATAPATH ) + "/working/some_info.txt"  ;
-        h1 = motor::io::global_t::load( p, std::launch::async ) ;
+        return io_test::fail( "Each asynchronous handle must be waitable exactly once." );
     }
 
-    motor::string_t store_data("stored from program says HELLO3" ) ;
-
-    // #2 store some data while #1
+    if( !loaded || !stored )
     {
-        motor::io::path_t const p = motor::string_t( DATAPATH ) + "/working/some_info2.txt"  ;
-        h2 = motor::io::global_t::store( p, store_data.c_str(), store_data.size(), std::launch::async ) ;
+        return io_test::fail( "The asynchronous read or write failed." );
     }
 
-    std::this_thread::sleep_for( std::chrono::milliseconds(1000) ) ;
+    auto verify = io::global_t::load( destination, std::launch::deferred );
 
+    if( !verify.can_wait() || !io_test::expect_data( verify, text ) || verify.can_wait() )
     {
-        h1.wait_for_operation( [&]( char_cptr_t d, size_t const sib, motor::io::result const res )
-        {
-            if( res != motor::io::result::ok ) return ;
-            motor::log::global_t::status( motor::string_t( d, sib ) ) ;
-        } ) ;
+        return io_test::fail( "The deferred read did not return the stored data exactly once." );
     }
 
-    {
-        h2.wait_for_operation( [&]( motor::io::result const res )
-        {
-            motor::log::global_t::status( "store operation result : " + motor::io::to_string( res ) ) ;
-        } ) ;
-    }
+    return true;
+}
+} // namespace
 
-    // #3 load some data from store. Must wait until store is done
-    {
-        motor::io::path_t const p = motor::string_t( DATAPATH ) + "/working/some_info2.txt"  ;
-        h3 = motor::io::global_t::load( p, std::launch::deferred ) ;
-    }
-
-    {
-        h3.wait_for_operation( [&]( char_cptr_t d, size_t const sib, motor::io::result const res )
-        {
-            if( res != motor::io::result::ok ) return ;
-            motor::log::global_t::status( motor::string_t( d, sib ) ) ;
-        } ) ;
-    }
-
-    motor::io::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
-
-    return 0 ;
+int_t main( void_t )
+{
+    return io_test::run( test_async );
 }

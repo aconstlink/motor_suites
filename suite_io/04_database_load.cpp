@@ -1,45 +1,80 @@
+#include "io_test.hpp"
 
 #include <motor/io/database.h>
-#include <motor/log/global.h>
 
-using namespace motor::core::types ;
+#include <fstream>
+#include <iterator>
 
-//
-// test loading from db
-//
-int main( int argc, char ** argv )
+using namespace motor::core::types;
+
+namespace
 {
+namespace io = motor::io;
+
+bool_t test_database_load( io::path_cref_t root )
+{
+    io::location_t const image( "images.checker.png" );
+    io::path_t const image_path = io::path_t( "images" ) / "checker.png";
+
+    if( image.sub_location( 2 ).as_string() != "images.checker" ||
+        image.sub_location( -2 ).as_string() != "images" ||
+        image.as_path().lexically_normal() != image_path ||
+        io::location_t::from_path( image_path ) != image )
     {
-        motor::io::database db( motor::io::path_t( DATAPATH ), "./working", "data" ) ;
-        {
-            db.load( motor::io::location_t( "images.checker.png" ) ).wait_for_operation( [&] ( char_cptr_t data, size_t const sib, motor::io::result const ) 
-            { 
+        return io_test::fail( "Unexpected location or path for images/checker.png." );
+    }
 
-                motor::log::global_t::status( "********************************" ) ;
-                motor::log::global_t::status( "loaded images.checker with " + motor::from_std( std::to_string(sib) ) + " bytes" ) ;
-            } ) ;
-        }
+    io::path_t const source( DATAPATH );
+    auto const working = root / "working";
 
-        {
-            db.load( motor::io::location_t( "some_info.txt" ) ).wait_for_operation( [&] ( char_cptr_t data, size_t const sib, motor::io::result const )
-            {
-                motor::log::global_t::status( "********************************" ) ;
-                motor::log::global_t::status( "loaded some_info.txt with " + motor::from_std( std::to_string(sib) ) + " bytes" ) ;
-            } ) ;
-        }
+    motor::filesystem::create_directory( working / "images" );
+    motor::filesystem::copy_file( source / image_path, working / image_path );
+    motor::filesystem::copy_file( source / "some_info.txt", working / "some_info.txt" );
 
+    // Check indexing and teardown without any pending loads, then reopen the database.
+    {
+        io::database_t db( root, "working", "data" );
+        motor::string_t extension;
+
+        if( !db.lookup_extension( image.as_string(), extension ) || extension != ".png" )
         {
-            db.load( motor::io::location_t( "meshes.text.obj" ) ).wait_for_operation( [&] ( char_cptr_t data, size_t const sib, motor::io::result const )
-            {
-                motor::log::global_t::status( "********************************" ) ;
-                motor::log::global_t::status( "loaded meshes.text.obj with " + motor::from_std( std::to_string(sib) ) + " bytes" ) ;
-            } ) ;
+            return io_test::fail( "The database did not index images.checker.png." );
         }
     }
 
-    motor::io::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
+    io::database_t db( root, "working", "data" );
 
-    return 0 ;
+    if( !io_test::expect_data(
+            db.load( io::location_t( "some_info.txt" ) ), "file content hello world" ) )
+    {
+        return io_test::fail( "Could not read the text file at the database root." );
+    }
+
+    std::ifstream input( source / image_path, std::ios::binary );
+    motor::string_t const png{
+        std::istreambuf_iterator< char_t >( input ), std::istreambuf_iterator< char_t >() };
+
+    if( png.empty() || !io_test::expect_data( db.load( image ), png ) )
+    {
+        return io_test::fail( "The database image differs from the original PNG." );
+    }
+
+    // An unknown location has no file record and cannot start a read.
+    bool_t called = false;
+    auto missing = db.load( io::location_t( "missing.txt" ) );
+    bool_t const loaded = missing.wait_for_operation(
+        [ & ]( char_cptr_t const, size_t const, io::result const ) { called = true; } );
+
+    if( loaded || called )
+    {
+        return io_test::fail( "An unknown location unexpectedly triggered a database load." );
+    }
+
+    return true;
+}
+} // namespace
+
+int_t main( void_t )
+{
+    return io_test::run( test_database_load );
 }

@@ -1,55 +1,33 @@
+#include "io_test.hpp"
 
-#include <motor/io/global.h>
-#include <motor/log/global.h>
+using namespace motor::core::types;
 
-using namespace motor::core::types ;
-
-//
-int main( int argc, char ** argv )
+namespace
 {
+bool_t test_load_store( motor::io::path_cref_t root )
+{
+    using namespace std::string_view_literals;
 
-    // #1 load non-existing
+    auto const path = root / "round_trip.bin";
+    auto constexpr bytes = "Motor\0I/O\r\n"sv;
+
+    auto write = motor::io::global_t::store( path, bytes.data(), bytes.size() );
+
+    if( !io_test::stored( write ) )
     {
-        motor::io::global_t::load( "" ).wait_for_operation( [&]( char_cptr_t d, size_t const sib, motor::io::result const res )
-        {
-            if( res != motor::io::result::ok ) return ;
-            motor::log::global_t::status( motor::string_t( d, sib ) ) ;
-        } ) ;
-    }
-    
-    // #2 load some data
-    {
-        motor::io::path_t const p = motor::string_t( DATAPATH ) + "/working/some_info.txt"  ;
-        motor::io::global_t::load( p ).wait_for_operation( [&]( char_cptr_t d, size_t const sib, motor::io::result const res )
-        {
-            if( res != motor::io::result::ok ) return ;
-            motor::log::global_t::status( motor::string_t( d, sib ) ) ;
-        } ) ;
+        return io_test::fail( "Could not store the binary test data." );
     }
 
-    // #3 store some data
+    if( !io_test::expect_data( motor::io::global_t::load( path ), bytes ) )
     {
-        motor::string_t store_data("stored from program says HELLO2" ) ;
-        motor::io::path_t const p = motor::string_t( DATAPATH ) + "/working/some_info2.txt"  ;
-        motor::io::global_t::store( p, store_data.c_str(), store_data.size() ).wait_for_operation( [&]( motor::io::result const res )
-        {
-            motor::log::global_t::status( "store operation result : " + motor::io::to_string( res ) ) ;
-        } ) ;
+        return io_test::fail( "The binary round trip changed the data or its length." );
     }
 
-    // #4 load some data
-    {
-        motor::io::path_t const p = motor::string_t( DATAPATH ) + "/working/some_info2.txt"  ;
-        motor::io::global_t::load( p ).wait_for_operation( [&]( char_cptr_t d, size_t const sib, motor::io::result const res )
-        {
-            if( res != motor::io::result::ok ) return ;
-            motor::log::global_t::status( motor::string_t( d, sib ) ) ;
-        } ) ;
-    }
+    return true;
+}
+} // namespace
 
-    motor::io::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
-
-    return 0 ;
+int_t main( void_t )
+{
+    return io_test::run( test_load_store );
 }

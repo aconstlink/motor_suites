@@ -1,52 +1,37 @@
+#include "io_test.hpp"
 
-#include <motor/io/location.hpp>
-#include <motor/io/global.h>
-#include <motor/log/global.h>
+using namespace motor::core::types;
 
-using namespace motor::core::types ;
-
-//
-int main( int argc, char ** argv )
+namespace
 {
+bool_t test_load( motor::io::path_cref_t root )
+{
+    namespace io = motor::io;
 
+    auto missing = io::global_t::load( root / "missing.txt" );
+    bool_t rejected = false;
+
+    auto const result = missing.wait_for_operation(
+        [ & ]( char_cptr_t const data, size_t const size, io::result const status )
+    { rejected = status == io::result::file_does_not_exist && !data && size == 0; } );
+
+    if( result != io::result::file_does_not_exist || !rejected )
     {
-        motor::io::location_t loc("loc1.loc2.loc3.loc4.loc5.loc6") ;
-
-        // test from beginning
-        {
-            auto sloc = loc.sub_location( 3 ) ;
-            int bp = 0;
-        }
-
-        // test from end
-        {
-            auto sloc = loc.sub_location( -2 ) ;
-            int bp = 0;
-        }
+        return io_test::fail( "Expected a missing file error with no data." );
     }
 
-    // #1 load non-existing
+    auto const path = io::path_t( DATAPATH ) / "some_info.txt";
+
+    if( !io_test::expect_data( io::global_t::load( path ), "file content hello world" ) )
     {
-        motor::io::global_t::load( "" ).wait_for_operation( [&]( char_cptr_t d, size_t const sib, motor::io::result const res )
-        {
-            if( res != motor::io::result::ok ) return ;
-            motor::log::global_t::status( motor::string_t( d, sib ) ) ;
-        } ) ;
-    }
-    
-    // #2 load some data
-    {
-        motor::io::path_t const p = motor::string_t( DATAPATH ) + "/working/some_info.txt"  ;
-        motor::io::global_t::load( p ).wait_for_operation( [&]( char_cptr_t d, size_t const sib, motor::io::result const res )
-        {
-            if( res != motor::io::result::ok ) return ;
-            motor::log::global_t::status( motor::string_t( d, sib ) ) ;
-        } ) ;
+        return io_test::fail( "Unexpected contents of some_info.txt." );
     }
 
-    motor::io::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
+    return true;
+}
+} // namespace
 
-    return 0 ;
+int_t main( void_t )
+{
+    return io_test::run( test_load );
 }

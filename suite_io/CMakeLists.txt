@@ -1,42 +1,28 @@
-
-
 set( tests
-    "00_load.cpp"
-    "01_load_store.cpp"
-    "02_async.cpp"
-    "03_database_init.cpp"
-    "04_database_load.cpp"
-    "05_database_monitor.cpp"
-    "06_database_pack.cpp"
+    00_load
+    01_load_store
+    02_async
+    04_database_load
+    05_database_monitor
+    06_database_pack
+)
+
+foreach( app_name IN LISTS tests )
+    add_executable( ${app_name} ${app_name}.cpp io_test.hpp )
+    target_link_libraries( ${app_name} PRIVATE motor::io motor::log motor::memory )
+    target_compile_definitions( ${app_name} PRIVATE
+        IO_TEST_ROOT="${CMAKE_CURRENT_BINARY_DIR}/test_data/${app_name}/$<CONFIG>"
     )
 
-if( WIN32 )
-  #list( APPEND subdirs "some_file" )
-endif()
-
-foreach( _test ${tests} )
-
-    string( LENGTH ${_test} len )
-    math( EXPR app_name_len "${len}-4")
-    string( SUBSTRING ${_test} 0 ${app_name_len} app_name )
-
-    #message( length: ${app_name_len})
-    #message( substr: ${app_name})
-
-    motor_vs_src_dir( ${_test} ) 
-
-    add_executable( ${app_name} ${_test} ) 
-    target_link_libraries( ${app_name} 
-      PRIVATE motor::io 
-      PRIVATE motor::concurrent 
-      PRIVATE motor::memory )
-
     set_target_properties( ${app_name} PROPERTIES FOLDER "suites/suite_io" )
+    install( TARGETS ${app_name} EXPORT suites-targets RUNTIME DESTINATION bin )
 
-    set( data_path ${CMAKE_CURRENT_LIST_DIR} ) 
-    target_compile_definitions( ${app_name} PRIVATE -DDATAPATH="${data_path}")
+    if( BUILD_TESTING )
+        add_test( NAME ${app_name} COMMAND ${app_name} )
+        set_tests_properties( ${app_name} PROPERTIES TIMEOUT 15 )
+    endif()
+endforeach()
 
-    install( TARGETS ${app_name} EXPORT suites-targets 
-      RUNTIME DESTINATION bin )
-
+foreach( app_name IN ITEMS 00_load 02_async 04_database_load )
+    target_compile_definitions( ${app_name} PRIVATE DATAPATH="${CMAKE_CURRENT_SOURCE_DIR}/working" )
 endforeach()
