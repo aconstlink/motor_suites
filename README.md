@@ -2,6 +2,7 @@
 
 [![CMake on Linux with OpenGL](https://github.com/aconstlink/motor_suites/actions/workflows/cmake-lin-gcc-gl.yml/badge.svg)](https://github.com/aconstlink/motor_suites/actions/workflows/cmake-lin-gcc-gl.yml)
 [![CMake on Win32 with DirectX 11](https://github.com/aconstlink/motor_suites/actions/workflows/cmake-win32-dx11.yml/badge.svg)](https://github.com/aconstlink/motor_suites/actions/workflows/cmake-win32-dx11.yml)
+[![Memory tests](https://github.com/aconstlink/motor_suites/actions/workflows/suite-memory.yml/badge.svg?branch=main)](https://github.com/aconstlink/motor_suites/actions/workflows/suite-memory.yml)
 
 `motor_suites` contains sample applications and test scenarios for the [`motor`](https://github.com/aconstlink/motor) engine.
 
@@ -36,6 +37,7 @@ for the exact target names and dependencies.
 | [Geometry](suite_geometry/CMakeLists.txt) | Flattened mesh attributes, convex hull and ear clipping | `00_geometry` is automated. The two 2D examples are interactive. |
 | [High-level rendering](suite_gfx/README.md) | Text, sprites, primitives, postprocessing and bounding volumes | Run `gfx_bounding_volumes` with CTest. The other 14 examples open windows. |
 | [Graphics API](suite_graphics/README.md) | Framebuffers, array buffers, textures, streamout and shaders | Compare the 25 examples visually. The guide includes a build command and what to look for in each window. |
+| [Memory](suite_memory/CMakeLists.txt) | Ownership, container allocation and observer events | The Memory tests badge covers Windows Debug and Release with the observer on and off. Each available test runs 20 times. |
 
 ## Build
 

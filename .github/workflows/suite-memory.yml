@@ -1,0 +1,42 @@
+name: Memory tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  memory:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Debug, Release]
+        observer: ["OFF", "ON"]
+
+    name: ${{ matrix.config }} / observer ${{ matrix.observer }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -A x64 -DBUILD_TESTING=ON
+          -DMOTOR_MEMORY_OBSERVER=${{ matrix.observer }}
+
+      - name: Build memory tests
+        run: >
+          cmake --build build --config ${{ matrix.config }}
+          --parallel --target suite_memory_tests
+
+      - name: Run each memory test 20 times
+        run: >
+          ctest --test-dir build/suite_memory -C ${{ matrix.config }}
+          --no-tests=error --output-on-failure --timeout 30 --repeat until-fail:20

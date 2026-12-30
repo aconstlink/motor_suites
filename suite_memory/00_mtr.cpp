@@ -1,66 +1,112 @@
+#include "memory_test.hpp"
 
-#include <motor/memory/global.h>
-#include <motor/log/global.h>
+using namespace motor::core::types;
 
-#include <motor/std/string>
-#include <motor/std/vector>
-
-namespace this_file
+namespace
 {
-    using namespace motor::core::types ;
+struct tracked_object
+{
+    // Attach the counter after creation so that only the managed object is counted.
+    size_t * destructions = nullptr;
 
-    class test_class
+    ~tracked_object( void_t ) noexcept
     {
-        motor::vector< int_t > _some_data ;
-
-    public:
-
-        test_class( void_t ) noexcept {}
-        ~test_class( void_t ) noexcept {}
-
-    };
-    motor_typedef( test_class ) ;
-
-    void_t funk( test_class_mtr_safe_t x ) noexcept
-    {
-        // x was copied
-        motor::release( motor::move( x ) ) ;
+        if( destructions != nullptr )
+        {
+            ++( *destructions );
+        }
     }
+};
+motor_typedef( tracked_object );
+
+bool_t release_reference( tracked_object_mtr_safe_t object ) noexcept
+{
+    return motor::release( motor::move( object ) ) == nullptr;
 }
+} // namespace
 
-// this test helped finding a bug in mtr release
-// functionality.
-int main( int argc, char ** argv )
+int_t main( void_t )
 {
-    {
-        auto o = motor::memory::global_t::create<this_file::test_class>() ;
+    using memory_t = motor::memory::global_t;
+    auto const initial = memory_t::get_sib();
 
-        //motor::memory::global_t::release( o ) ;
-        motor::release( motor::move( o ) ) ;
+    // Exercise the raw managed pointer returned by the lower-level API.
+    {
+        size_t destructions = 0;
+        auto * object = memory_t::create< tracked_object_t >();
+        object->destructions = &destructions;
+
+        auto const remaining = motor::release( motor::move( object ) );
+
+        if( object != nullptr || remaining != nullptr || destructions != 1 ||
+            memory_t::get_sib() != initial )
+        {
+            return memory_test::fail(
+                "Direct release must destroy the managed object exactly once." );
+        }
     }
 
     {
-        auto o = motor::memory::global_t::create<this_file::test_class>() ;
+        size_t destructions = 0;
+        auto owner = motor::shared( tracked_object_t{} );
+        owner->destructions = &destructions;
+        auto * const address = owner.mtr();
 
-        //motor::memory::global_t::release( o ) ;
-        this_file::test_class_mtr_t o2 = motor::move( o ) ;
+        // Copying a tag does not acquire a reference. Clearing it must not release the owner.
+        auto alias = owner;
+        alias = nullptr;
 
-        motor::release( motor::move( o2 ) ) ;
+        if( alias != nullptr || owner == nullptr || destructions != 0 )
+        {
+            return memory_test::fail( "Assigning nullptr must clear only the copied tag." );
+        }
+
+        auto extra = motor::share( owner );
+        auto const remaining = motor::release( extra );
+
+        if( extra != nullptr || remaining.mtr() != address || destructions != 0 )
+        {
+            return memory_test::fail( "Releasing a named reference must clear its source." );
+        }
+
+        tracked_object_mtr_t moved = motor::move( owner );
+        if( owner != nullptr || moved != address || destructions != 0 )
+        {
+            return memory_test::fail(
+                "Moving ownership must clear the source and preserve the object." );
+        }
+
+        motor::release( motor::move( moved ) );
+        if( moved != nullptr || destructions != 1 || memory_t::get_sib() != initial )
+        {
+            return memory_test::fail( "The new owner did not release the object exactly once." );
+        }
     }
 
     {
-        auto o = motor::memory::global_t::create<this_file::test_class>() ;
+        size_t destructions = 0;
+        auto owner = motor::shared( tracked_object_t{} );
+        owner->destructions = &destructions;
 
-        // funk is supposed to take additional ownership
-        this_file::funk( motor::share( o ) ) ;
-        // funk is supposed to take over this scopes ownership
-        this_file::funk( motor::unique( o ) ) ;
-        // should be nullptr 
-        motor::release( motor::move( o ) ) ;
+        bool_t const destroyed = release_reference( motor::share( owner ) );
+        if( destroyed || owner == nullptr || destructions != 0 ||
+            memory_t::get_sib() != initial + sizeof( tracked_object_t ) )
+        {
+            return memory_test::fail( "Releasing a shared reference must leave the owner alive." );
+        }
+
+        if( !release_reference( motor::move( owner ) ) || owner != nullptr || destructions != 1 )
+        {
+            return memory_test::fail( "Transferring the last reference must allow final release." );
+        }
+
+        // Regression: releasing the emptied source must be a no-op.
+        auto const remaining = motor::release( motor::move( owner ) );
+        if( remaining != nullptr || destructions != 1 || memory_t::get_sib() != initial )
+        {
+            return memory_test::fail( "Releasing an empty owner changed the object lifetime." );
+        }
     }
 
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
-    
-    return 0 ;
+    return 0;
 }
