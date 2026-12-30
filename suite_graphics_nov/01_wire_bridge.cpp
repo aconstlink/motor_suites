@@ -1,143 +1,183 @@
-#include <motor/math/vector/vector3.hpp>
-#include <motor/math/matrix/matrix2.hpp>
-
 #include <motor/graphics/variable/variable_set.hpp>
-#include <motor/graphics/variable/variable_set_view.hpp>
-
 #include <motor/graphics/variable/wire_variable_input_bridge.hpp>
 #include <motor/graphics/variable/wire_variable_output_bridge.hpp>
 
-#include <motor/log/global.h>
+#include <motor/math/matrix/matrix2.hpp>
+#include <motor/math/vector/vector2.hpp>
 #include <motor/memory/global.h>
-#include <motor/concurrent/global.h>
+#include <motor/wire/slot/sheet.hpp>
 
-int main( int argc, char ** argv )
+#include <cstdio>
+#include <utility>
+
+using namespace motor::core::types;
+
+namespace
 {
-    using namespace motor::core::types;
+namespace gfx = motor::graphics;
+namespace wire = motor::wire;
+using motor::math::mat2f_t;
+using motor::math::vec2f_t;
 
-    // test 01
+bool_t fail( char_cptr_t const message )
+{
+    std::fprintf( stderr, "%s\n", message );
+    return false;
+}
+
+gfx::data_variable< float_t > * setup_variables( gfx::variable_set_ref_t variables )
+{
+    auto * const scale = variables.data_variable< float_t >( "scale" );
+    auto * const offset = variables.data_variable< vec2f_t >( "offset" );
+    auto * const rotation = variables.data_variable< mat2f_t >( "rotation" );
+
+    if( !scale || !offset || !rotation )
     {
-        auto vs = motor::shared( motor::graphics::variable_set_t() );
-
-        vs->data_variable< float_t >( "some_var" )->set( 1.0f );
-        vs->data_variable< float_t >( "some_var2" )->set( 2.0f );
-        vs->data_variable< motor::math::vec2f_t >( "some_vec2" )
-            ->set( motor::math::vec2f_t( 1.0f ) );
-        vs->data_variable< motor::math::mat2f_t >( "some_mat2" )->set( motor::math::mat2f_t() );
-
-        motor::graphics::wire_variable_input_bridge_t ib( motor::move( vs ) );
-
-        assert( ib.borrow_inputs().borrow( "some_var" ) != nullptr );
-        assert( ib.borrow_inputs().borrow( "some_var2" ) != nullptr );
-        assert( ib.borrow_inputs().borrow( "some_vec2" ) != nullptr );
-        assert( ib.borrow_inputs().borrow( "some_mat2" ) != nullptr );
-
-        motor::log::global_t::status( "[test 01] : all ok" );
+        return nullptr;
     }
 
-    // test 02
+    scale->set( 1.0f );
+    offset->set( vec2f_t( 2.0f, 3.0f ) );
+    rotation->set( mat2f_t::make_rotation_matrix( 0.0f, 1.0f ) );
+
+    return scale;
+}
+
+bool_t initial_values( float_t const scale, vec2f_t const & offset, mat2f_t const & rotation )
+{
+    return scale == 1.0f && offset.x() == 2.0f && offset.y() == 3.0f && rotation( 0, 0 ) == 0.0f &&
+           rotation( 0, 1 ) == -1.0f && rotation( 1, 0 ) == 1.0f && rotation( 1, 1 ) == 0.0f;
+}
+
+bool_t test_input_bridge( void_t )
+{
+    gfx::variable_set_t variables;
+    auto const * const scale = setup_variables( variables );
+    if( !scale )
     {
-        auto vs = motor::shared( motor::graphics::variable_set_t() );
-        {
-            vs->data_variable< float_t >( "some_var" )->set( 1.0f );
-            vs->data_variable< float_t >( "some_var2" )->set( 2.0f );
-            vs->data_variable< motor::math::vec2f_t >( "some_vec2" )
-                ->set( motor::math::vec2f_t( 1.0f ) );
-            vs->data_variable< motor::math::mat2f_t >( "some_mat2" )->set( motor::math::mat2f_t() );
-        }
-
-        motor::graphics::wire_variable_input_bridge_t ib( motor::move( vs ) );
-
-        motor::wire::named_outputs_t oss;
-
-        {
-            oss.add( "some_value", motor::shared( motor::wire::output_slot< float_t >( 10.0f ) ) );
-        }
-
-        {
-            auto const res = ib.borrow_inputs().connect( "some_var", oss.get( "some_value" ) );
-            assert( res && "connect float value" );
-
-            auto * s = ib.borrow_inputs().borrow_by_cast< motor::wire::input_slot< float_t > >(
-                "some_var" );
-            assert( s->get_value() == 10.0f );
-        }
-
-        motor::log::global_t::status( "[test 02] : all ok" );
+        return fail( "Could not create the input bridge variables." );
     }
 
-    // test 03
+    gfx::wire_variable_input_bridge_t bridge( motor::shared( std::move( variables ) ) );
+    auto & inputs = bridge.borrow_inputs();
+
+    auto * const input = inputs.borrow_by_cast< wire::input_slot< float_t > >( "scale" );
+    auto const * const offset = inputs.borrow_by_cast< wire::input_slot< vec2f_t > >( "offset" );
+    auto const * const rotation =
+        inputs.borrow_by_cast< wire::input_slot< mat2f_t > >( "rotation" );
+
+    if( !input || !offset || !rotation ||
+        !initial_values( input->get_value(), offset->get_value(), rotation->get_value() ) )
     {
-        auto vs = motor::shared( motor::graphics::variable_set_t() );
-        {
-            vs->data_variable< float_t >( "some_var" )->set( 1.0f );
-            vs->data_variable< float_t >( "some_var2" )->set( 2.0f );
-            vs->data_variable< motor::math::vec2f_t >( "some_vec2" )
-                ->set( motor::math::vec2f_t( 1.0f ) );
-            vs->data_variable< motor::math::mat2f_t >( "some_mat2" )->set( motor::math::mat2f_t() );
-        }
-
-        motor::graphics::wire_variable_output_bridge_t ob( motor::move( vs ) );
-
-        assert( ob.borrow_outputs().borrow( "some_var" ) != nullptr );
-        assert( ob.borrow_outputs().borrow( "some_var2" ) != nullptr );
-        assert( ob.borrow_outputs().borrow( "some_vec2" ) != nullptr );
-        assert( ob.borrow_outputs().borrow( "some_mat2" ) != nullptr );
-
-        motor::log::global_t::status( "[test 03] : all ok" );
+        return fail( "Unexpected input slot type or initial value." );
     }
 
-    // test 04
-    // We want the shader variables as output slots so we can connect to other slots
-    // and take the values from the shader variables.
+    auto source = motor::shared( wire::output_slot< float_t >( 10.0f ) );
+    auto * const output = source.mtr();
+    if( !output || !inputs.connect( "scale", motor::move( source ) ) )
     {
-        auto vs = motor::shared( motor::graphics::variable_set_t() );
-        {
-            vs->data_variable< float_t >( "some_var" )->set( 1.0f );
-            vs->data_variable< float_t >( "some_var2" )->set( 2.0f );
-            vs->data_variable< motor::math::vec2f_t >( "some_vec2" )
-                ->set( motor::math::vec2f_t( 1.0f ) );
-            vs->data_variable< motor::math::mat2f_t >( "some_mat2" )->set( motor::math::mat2f_t() );
-        }
-
-        motor::graphics::wire_variable_output_bridge_t ob( motor::share( vs ) );
-
-        motor::wire::named_inputs_t iss;
-        iss.add( "my_value", motor::shared( motor::wire::input_slot< float_t >( 101.0f ) ) );
-
-        iss.connect( "my_value",
-            motor::share( ob.borrow_outputs().borrow_by_cast< motor::wire::output_slot< float_t > >(
-                "some_var" ) ) );
-
-        assert(
-            iss.borrow_by_cast< motor::wire::input_slot< float_t > >( "my_value" )->get_value() ==
-            1.0f );
-
-        {
-            vs->data_variable< float_t >( "some_var" )->set( 2.0f );
-            assert( iss.borrow_by_cast< motor::wire::input_slot< float_t > >( "my_value" )
-                        ->get_value() == 1.0f );
-
-            // pull data from shader variables
-            ob.pull_data();
-
-            assert( iss.borrow_by_cast< motor::wire::input_slot< float_t > >( "my_value" )
-                        ->get_value() == 1.0f );
-
-            // exchange data from output slots to connected input slots
-            ob.exchange();
-
-            assert( iss.borrow_by_cast< motor::wire::input_slot< float_t > >( "my_value" )
-                        ->get_value() == 2.0f );
-        }
-
-        motor::release( motor::move( vs ) );
-
-        motor::log::global_t::status( "[test 04] : all ok" );
+        return fail( "Could not connect the scale source." );
     }
 
-    motor::log::global_t::deinit();
-    motor::memory::global_t::dump_to_std();
+    // Connecting copies the value to the input slot immediately.
+    if( input->get_value() != 10.0f || scale->get() != 1.0f )
+    {
+        return fail( "Connecting should update only the input slot." );
+    }
 
-    return 0;
+    bridge.pull_data();
+    if( scale->get() != 10.0f )
+    {
+        return fail( "The input bridge did not transfer the initial scale." );
+    }
+
+    input->get_value_and_reset();
+    output->set_value( 20.0f );
+    if( input->get_value() != 10.0f )
+    {
+        return fail( "The input changed before the source exchanged its value." );
+    }
+
+    output->exchange();
+    if( input->get_value() != 20.0f || scale->get() != 10.0f )
+    {
+        return fail( "Exchanging should update only the input slot." );
+    }
+
+    bridge.pull_data();
+    if( scale->get() != 20.0f )
+    {
+        return fail( "The input bridge did not transfer the updated scale." );
+    }
+
+    return true;
+}
+
+bool_t test_output_bridge( void_t )
+{
+    gfx::variable_set_t variables;
+    auto * const scale = setup_variables( variables );
+    if( !scale )
+    {
+        return fail( "Could not create the output bridge variables." );
+    }
+
+    gfx::wire_variable_output_bridge_t bridge( motor::shared( std::move( variables ) ) );
+    auto & outputs = bridge.borrow_outputs();
+
+    auto const * const output = outputs.borrow_by_cast< wire::output_slot< float_t > >( "scale" );
+    auto const * const offset = outputs.borrow_by_cast< wire::output_slot< vec2f_t > >( "offset" );
+    auto const * const rotation =
+        outputs.borrow_by_cast< wire::output_slot< mat2f_t > >( "rotation" );
+
+    if( !output || !offset || !rotation ||
+        !initial_values( output->get_value(), offset->get_value(), rotation->get_value() ) )
+    {
+        return fail( "Unexpected output slot type or initial value." );
+    }
+
+    auto sink = motor::shared( wire::input_slot< float_t >( 0.0f ) );
+    auto const * const input = sink.mtr();
+    if( !input || !outputs.connect( "scale", motor::move( sink ) ) || input->get_value() != 1.0f )
+    {
+        return fail( "Connecting should copy the initial scale to the receiver." );
+    }
+
+    scale->set( 2.0f );
+    if( output->get_value() != 1.0f || input->get_value() != 1.0f )
+    {
+        return fail( "Setting the variable changed a slot before pull_data." );
+    }
+
+    bridge.pull_data();
+    if( output->get_value() != 2.0f || input->get_value() != 1.0f )
+    {
+        return fail( "Pulling should update only the output slot." );
+    }
+
+    bridge.exchange();
+    if( input->get_value() != 2.0f )
+    {
+        return fail( "The receiver did not get the updated scale on exchange." );
+    }
+
+    return true;
+}
+} // namespace
+
+int_t main( void_t )
+{
+    auto const initial = motor::memory::global_t::get_sib();
+
+    bool_t const input_ok = test_input_bridge();
+    bool_t const output_ok = test_output_bridge();
+
+    if( motor::memory::global_t::get_sib() != initial )
+    {
+        std::fprintf( stderr, "The wire bridges left Motor memory allocated.\n" );
+        motor::memory::global_t::dump_to_std();
+        return 2;
+    }
+
+    return input_ok && output_ok ? 0 : 1;
 }
