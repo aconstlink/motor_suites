@@ -1,123 +1,83 @@
+#include "math_test.hpp"
 
-#include <motor/math/quaternion/quaternion4.hpp>
 #include <motor/math/vector/vector3.hpp>
+#include <motor/math/quaternion/quaternion4.hpp>
 #include <motor/math/interpolation/slerp.hpp>
-
 #include <motor/math/utility/angle.hpp>
 
-#include <limits>
+#include <cmath>
+#include <initializer_list>
 
+using namespace motor::core::types;
 
-int main( int argc, char ** argv )
+namespace
 {
-    // rotate vectors 90°
+namespace math = motor::math;
+
+math::vec3f_t const axis_x( 1.0f, 0.0f, 0.0f );
+math::vec3f_t const axis_y( 0.0f, 1.0f, 0.0f );
+math::vec3f_t const axis_z( 0.0f, 0.0f, 1.0f );
+
+bool_t check_rotation( math::quat4f_cref_t rotation, math::vec3f_cref_t expected_x,
+    math::vec3f_cref_t expected_y, math::vec3f_cref_t expected_z )
+{
+    return math_test::near3( rotation * axis_x, expected_x ) &&
+           math_test::near3( rotation * axis_y, expected_y ) &&
+           math_test::near3( rotation * axis_z, expected_z );
+}
+} // namespace
+
+int_t main( void_t )
+{
+    using angle_t = math::angle< float_t >;
+    auto const quarter_turn = angle_t::degree_to_radian( 90.0f );
+
+    math::quat4f_t const around_x( quarter_turn, axis_x );
+    if( !check_rotation( around_x, axis_x, axis_z, -axis_y ) )
     {
-        auto const angle = motor::math::angle<float_t>::degree_to_radian(90.0f) ;
-        auto const axis = motor::math::vec3f_t(1.0f,0.0f,0.0f) ;
-        motor::math::quat4f_t const quat( angle, axis ) ;
+        return math_test::fail( "Unexpected +90 degree rotation about X." );
+    }
 
-        // should be X -> X
-        {
-            motor::math::vec3f_t v(1.0f, 0.0f, 0.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
-        }
+    math::quat4f_t const around_z( quarter_turn, axis_z );
+    if( !check_rotation( around_z, axis_y, -axis_x, axis_z ) )
+    {
+        return math_test::fail( "Unexpected +90 degree rotation about Z." );
+    }
 
-        // should be Y -> Z
-        {
-            motor::math::vec3f_t v(0.0f, 1.0f, 0.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
-        }
+    // The component constructor takes the real part first.
+    float_t constexpr diagonal = 0.70710678f;
+    math::quat4f_t const inverse_x( diagonal, -diagonal, 0.0f, 0.0f );
+    if( !check_rotation( inverse_x, axis_x, -axis_z, axis_y ) )
+    {
+        return math_test::fail( "Unexpected -90 degree rotation about X." );
+    }
 
-        // should be Z -> ->
+    math::quat4f_t const halfway( angle_t::degree_to_radian( 45.0f ), axis_x );
+    math::vec3f_t const tilted_y( 0.0f, diagonal, diagonal );
+    math::vec3f_t const tilted_z( 0.0f, -diagonal, diagonal );
+
+    if( !check_rotation( halfway, axis_x, tilted_y, tilted_z ) )
+    {
+        return math_test::fail( "Unexpected +45 degree rotation about X." );
+    }
+
+    // Quaternion interpolation specializes linear() to SLERP. Quarter samples
+    // distinguish constant angular speed from normalized linear interpolation.
+    using interpolation_t = math::interpolation< math::quat4f_t >;
+    math::quat4f_t const identity( 1.0f, 0.0f, 0.0f, 0.0f );
+
+    for( float_t const t : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f } )
+    {
+        auto const rotation = interpolation_t::linear( identity, around_x, t );
+        auto const angle = quarter_turn * t;
+        math::vec3f_t const expected( 0.0f, std::cos( angle ), std::sin( angle ) );
+
+        if( !math_test::near( rotation.length(), 1.0f ) ||
+            !math_test::near3( rotation * axis_y, expected ) )
         {
-            motor::math::vec3f_t v(0.0f, 0.0f, 1.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
+            return math_test::fail( "SLERP must rotate Y about X at constant angular speed." );
         }
     }
 
-    // rotate vectors 90°
-    {
-        auto const angle = motor::math::angle<float_t>::degree_to_radian(90.0f) ;
-        auto const axis = motor::math::vec3f_t(0.0f,0.0f,1.0f) ;
-        motor::math::quat4f_t const quat( angle, axis ) ;
-
-        // should be X -> Y
-        {
-            motor::math::vec3f_t v(1.0f, 0.0f, 0.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
-        }
-
-        // should be Y -> -X
-        {
-            motor::math::vec3f_t v(0.0f, 1.0f, 0.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
-        }
-
-        // should be Z -> Z
-        {
-            motor::math::vec3f_t v(0.0f, 0.0f, 1.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
-        }
-    }
-
-    // rotate vectors -90° about X
-    {
-        motor::math::quat4f_t const quat( 0.70710678f, -0.70710678f, 0.0f, 0.0f ) ;
-
-        // should be X -> X
-        {
-            motor::math::vec3f_t v(1.0f, 0.0f, 0.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
-        }
-
-        // should be Y -> -Z
-        {
-            motor::math::vec3f_t v(0.0f, 1.0f, 0.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
-        }
-
-        // should be Z -> Y
-        {
-            motor::math::vec3f_t v(0.0f, 0.0f, 1.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
-        }
-    }
-
-    // rotate vectors 45°
-    {
-        auto const angle = motor::math::angle<float_t>::degree_to_radian(45.0f) ;
-        auto const axis = motor::math::vec3f_t(1.0f,0.0f,0.0f) ;
-        motor::math::quat4f_t const quat( angle, axis ) ;
-
-        {
-            motor::math::vec3f_t v(1.0f, 0.0f, 0.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
-        }
-
-        {
-            motor::math::vec3f_t v(0.0f, 1.0f, 0.0f ) ;
-            auto const res = quat * v ;
-            int bp = 0 ;
-        }
-    }
-
-    // slerp
-    {
-        motor::math::quat4f_t q1(0.0f,1.0f,1.0f,0.0f) ;
-        motor::math::quat4f_t q2(1.0f,1.0f,1.0f,0.0f) ;
-
-        auto q3 = motor::math::interpolation< motor::math::quat4f_t >::linear( q1, q2, 0.5f ) ;
-    }
-
-    return 0 ;
+    return 0;
 }
