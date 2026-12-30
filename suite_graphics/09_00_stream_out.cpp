@@ -46,31 +46,21 @@ class feedback_vertices_app : public motor::application::app
             vec4_t color;
         };
 
+        // ES 3.0 transform feedback requires a non-indexed draw during capture.
         auto vertices = make_layout();
-        vertices.resize( 4 ).update< vertex >( []( vertex * const data, size_t const )
+        vertices.resize( 6 ).update< vertex >( []( vertex * const data, size_t const )
         {
             data[ 0 ] = { vec4_t( -0.5f, -0.5f, 0.0f, 1.0f ), vec4_t( 1.0f ) };
             data[ 1 ] = { vec4_t( -0.5f, 0.5f, 0.0f, 1.0f ), vec4_t( 1.0f ) };
             data[ 2 ] = { vec4_t( 0.5f, 0.5f, 0.0f, 1.0f ), vec4_t( 1.0f ) };
-            data[ 3 ] = { vec4_t( 0.5f, -0.5f, 0.0f, 1.0f ), vec4_t( 1.0f ) };
+
+            data[ 3 ] = data[ 0 ];
+            data[ 4 ] = data[ 2 ];
+            data[ 5 ] = { vec4_t( 0.5f, -0.5f, 0.0f, 1.0f ), vec4_t( 1.0f ) };
         } );
 
-        gfx::index_buffer_t indices;
-        indices.set_layout_element( gfx::type::tuint )
-            .resize( 6 )
-            .update< uint_t >( []( uint_t * const data, size_t const )
-        {
-            data[ 0 ] = 0;
-            data[ 1 ] = 1;
-            data[ 2 ] = 2;
-
-            data[ 3 ] = 0;
-            data[ 4 ] = 2;
-            data[ 5 ] = 3;
-        } );
-
-        _geometry = gfx::geometry_object_t(
-            "quad", gfx::primitive_type::triangles, std::move( vertices ), std::move( indices ) );
+        _geometry =
+            gfx::geometry_object_t( "quad", gfx::primitive_type::triangles, std::move( vertices ) );
 
         _stream = gfx::streamout_object_t( "feedback", make_layout() );
         _stream.resize( 6 );
@@ -146,7 +136,7 @@ class feedback_vertices_app : public motor::application::app
         _update_shader.insert(
             gfx::shader_api_type::glsl_4_0, update_glsl( "#version 400 core\n" ) );
         _update_shader.insert( gfx::shader_api_type::glsles_3_0,
-            update_glsl( "#version 320 es\nprecision highp float;\nprecision highp int;\n" ) );
+            update_glsl( "#version 300 es\nprecision highp float;\nprecision highp int;\n" ) );
         _update_shader.insert( gfx::shader_api_type::hlsl_5_0, update_hlsl() );
 
         _update_shader.shader_bindings()
@@ -235,7 +225,7 @@ class feedback_vertices_app : public motor::application::app
         _display_shader.insert(
             gfx::shader_api_type::glsl_4_0, display_glsl( "#version 400 core\n" ) );
         _display_shader.insert( gfx::shader_api_type::glsles_3_0,
-            display_glsl( "#version 320 es\nprecision highp float;\nprecision highp int;\n" ) );
+            display_glsl( "#version 300 es\nprecision highp float;\nprecision highp int;\n" ) );
         _display_shader.insert( gfx::shader_api_type::hlsl_5_0, display_hlsl() );
 
         _display_shader.shader_bindings()

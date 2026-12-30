@@ -179,7 +179,7 @@ class raw_feedback_buffer_app : public motor::application::app
         _update_shader.insert(
             gfx::shader_api_type::glsl_4_0, update_glsl( "#version 400 core\n" ) );
         _update_shader.insert( gfx::shader_api_type::glsles_3_0,
-            update_glsl( "#version 320 es\nprecision highp float;\nprecision highp int;\n" ) );
+            update_glsl( "#version 300 es\nprecision highp float;\nprecision highp int;\n" ) );
         _update_shader.insert( gfx::shader_api_type::hlsl_5_0, update_hlsl() );
 
         _update_shader.shader_bindings()
@@ -199,15 +199,30 @@ class raw_feedback_buffer_app : public motor::application::app
             in vec4 in_pos;
             out vec4 var_color;
 
+            #ifdef GL_ES
+            uniform highp sampler2D u_data;
+
+            vec4 read_stream( int index )
+            {
+                int width = textureSize( u_data, 0 ).x;
+                return texelFetch( u_data, ivec2( index % width, index / width ), 0 );
+            }
+            #else
             uniform samplerBuffer u_data;
+
+            vec4 read_stream( int index )
+            {
+                return texelFetch( u_data, index );
+            }
+            #endif
 
             void main()
             {
                 int idx = gl_VertexID / 4;
-                vec4 center = texelFetch( u_data, idx * 2 );
+                vec4 center = read_stream( idx * 2 );
 
                 gl_Position = vec4( center.xyz + in_pos.xyz, 1.0 );
-                var_color = texelFetch( u_data, idx * 2 + 1 );
+                var_color = read_stream( idx * 2 + 1 );
             }
         )" ) );
 
@@ -275,8 +290,7 @@ class raw_feedback_buffer_app : public motor::application::app
         _display_shader.insert(
             gfx::shader_api_type::glsl_4_0, display_glsl( "#version 400 core\n" ) );
         _display_shader.insert( gfx::shader_api_type::glsles_3_0,
-            display_glsl( "#version 320 es\nprecision highp float;\nprecision highp "
-                          "int;\nprecision highp samplerBuffer;\n" ) );
+            display_glsl( "#version 300 es\nprecision highp float;\nprecision highp int;\n" ) );
         _display_shader.insert( gfx::shader_api_type::hlsl_5_0, display_hlsl() );
 
         _display_shader.shader_bindings().add_vertex_input_binding(
