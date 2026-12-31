@@ -1,90 +1,75 @@
+#include "msl_test.hpp"
 
-
-#include <motor/msl/symbol.hpp>
-#include <motor/msl/database.hpp>
-#include <motor/msl/dependency_resolver.hpp>
-#include <motor/msl/generators/generator.h>
-#include <motor/msl/generators/hlsl5_generator.h>
-#include <motor/msl/generators/glsl4_generator.h>
 #include <motor/msl/generators/essl3_generator.h>
-
+#include <motor/msl/generators/glsl4_generator.h>
+#include <motor/msl/generators/hlsl5_generator.h>
 #include <motor/msl/parser.h>
 
-#include <motor/concurrent/global.h>
-#include <motor/log/global.h>
-
-using namespace motor::core::types ;
-
-//*******************************************************************************
-void_t test_1( void_t ) noexcept
+namespace
 {
-    motor::msl::database_t ndb = motor::msl::database_t() ;
+using namespace motor::core::types;
+namespace msl = motor::msl;
 
-    #if 1
-    motor::string_t code = R"(
-    vec2_t offset = { vec2_t(-0.5,0.0), vec2_t(0.5,0.0) } ;
-    )" ;
-    #else
-    motor::string_t code = R"(
-    config test_texture_array
+bool_t check_array( msl::generated_code_cref_t generated, msl::api_type const api )
+{
+    if( !msl_test::check_stages( generated, api, { msl::shader_type::vertex_shader } ) )
     {
-        vertex_shader
-        {
-            void main()
-            {
-                vec2_t offset = { vec2_t(-0.5,0.0), vec2_t(0.5,0.0) } ;
-            }
-        }
-        
-    })" ;
-    #endif
-
-    motor::msl::post_parse::document_t doc = 
-        motor::msl::parser_t( "my_parser" ).process( std::move( code ) ) ;
-
-    motor::vector< motor::msl::symbol_t > config_symbols ;
-
-    ndb.insert( std::move( doc ), config_symbols ) ;    
-
-    for( auto const & c : config_symbols )
-    {
-        motor::msl::generatable_t res = motor::msl::dependency_resolver_t().resolve( &ndb, c ) ;
-        if( res.missing.size() != 0 )
-        {
-            motor::log::global_t::warning( "We have missing symbols." ) ;
-            for( auto const& s : res.missing )
-            {
-                motor::log::global_t::status( s.expand() ) ;
-            }
-        }
-
-        motor::msl::generator_t gen( std::move( res ) ) ;
-
-        {
-            auto gcode = gen.generate<motor::msl::glsl::glsl4_generator_t>() ;
-            int const bp = 0 ;
-        }
-
-        {
-            auto gcode = gen.generate<motor::msl::hlsl::hlsl5_generator_t>() ;
-            int const bp = 0 ;
-        }
-
-        {
-            auto gcode = gen.generate<motor::msl::essl::essl3_generator_t>() ;
-            int const bp = 0 ;
-        }
+        return false;
     }
+
+    auto const code = msl_test::compact( generated.shaders.front().codes.front().shader );
+    auto const expected = api == msl::api_type::d3d11
+                              ? "float2offset[2]={float2(-0.5,0.0),float2(0.5,0.0)}"
+                              : "vec2offset[2]=vec2[2](vec2(-0.5,0.0),vec2(0.5,0.0))";
+
+    if( code.find( expected ) == motor::string_t::npos )
+    {
+        std::fprintf( stderr, "Expected array initializer %s in:\n%s\n", expected, code.c_str() );
+        return false;
+    }
+
+    return true;
 }
 
+bool_t run( void_t )
+{
+    motor::string_t source = R"(
+        config offsets
+        {
+            vertex_shader
+            {
+                out vec4_t pos : position ;
 
-int main( int argc, char ** argv )
-{    
-    test_1() ;
+                void main()
+                {
+                    vec2_t offset = { vec2_t( -0.5, 0.0 ), vec2_t( 0.5, 0.0 ) } ;
+                    out.pos = vec4_t( offset[0] + offset[1], 0.0, 1.0 ) ;
+                }
+            }
+        }
+    )";
 
-    motor::concurrent::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
+    msl::database_t database;
+    msl::symbols_t symbols;
+    database.insert( msl::parser_t( "offsets" ).process( std::move( source ) ), symbols );
 
-    return 0 ;
+    msl::generatable_t resolved;
+    if( !msl_test::resolve( database, symbols, "offsets", resolved ) )
+    {
+        return false;
+    }
+
+    msl::generator_t generator( std::move( resolved ) );
+    auto const glsl = generator.generate< msl::glsl::glsl4_generator_t >();
+    auto const hlsl = generator.generate< msl::hlsl::hlsl5_generator_t >();
+    auto const essl = generator.generate< msl::essl::essl3_generator_t >();
+
+    return check_array( glsl, msl::api_type::gl4 ) && check_array( hlsl, msl::api_type::d3d11 ) &&
+           check_array( essl, msl::api_type::es3 );
+}
+} // namespace
+
+int_t main( void_t )
+{
+    return msl_test::finish( run() );
 }

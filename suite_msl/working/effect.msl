@@ -1,0 +1,23 @@
+config myconfig
+{
+    vertex_shader
+    {
+        in vec3_t pos : position ;
+        out vec4_t pos : position ;
+
+        void main()
+        {
+            out.pos = msl.lib_b.clip_position( in.pos ) ;
+        }
+    }
+
+    pixel_shader
+    {
+        out vec4_t color : color ;
+
+        void main()
+        {
+            out.color = vec4_t( 1.0, 0.5, 0.0, 1.0 ) ;
+        }
+    }
+}

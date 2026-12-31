@@ -1,0 +1,7 @@
+library lib_b
+{
+    vec4_t clip_position( vec3_t value )
+    {
+        return vec4_t( msl.lib_a.shift( value ), 1.0 ) ;
+    }
+}

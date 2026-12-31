@@ -1,453 +1,134 @@
+#include "msl_test.hpp"
 
-
-#include <motor/msl/symbol.hpp>
-#include <motor/msl/database.hpp>
-#include <motor/msl/dependency_resolver.hpp>
-#include <motor/msl/generators/generator.h>
-#include <motor/msl/generators/hlsl5_generator.h>
-#include <motor/msl/generators/glsl4_generator.h>
 #include <motor/msl/generators/essl3_generator.h>
-
+#include <motor/msl/generators/glsl4_generator.h>
+#include <motor/msl/generators/hlsl5_generator.h>
 #include <motor/msl/parser.h>
 
-#include <motor/concurrent/global.h>
-#include <motor/io/database.h>
-#include <motor/log/global.h>
-
-using namespace motor::core::types ;
-
-//*******************************************************************************
-void_t test_1( motor::io::database_mtr_t db ) noexcept
+namespace
 {
-    motor::msl::database_t ndb = motor::msl::database_t() ;
+using namespace motor::core::types;
+namespace msl = motor::msl;
 
-    motor::string_t code = R"(
-    config some_config
+bool_t check_noise(
+    msl::generated_code_cref_t generated, msl::api_type const api, bool_t const perlin )
+{
+    using stage = msl::shader_type;
+
+    if( !msl_test::check_stages( generated, api, { stage::vertex_shader, stage::pixel_shader } ) )
     {
-        vertex_shader
-        {
-            float_t some_other_function( float_t y )
-            {
-                return noise_1d( y ) ;
-            }
+        return false;
+    }
 
-            void main()
-            {
-                float_t a = fract( 1.9 ) ;
-                float_t r2 = noise_1d( 1.0 ) * some_other_function( a ) ;
-            }
-        }
-    
-        pixel_shader
-        {
-            float_t some_other_function( float_t y )
-            {
-                return noise_1d( y ) ;
-            }
+    bool_t const hlsl = api == msl::api_type::d3d11;
+    motor::string_t const noise_call = hlsl ? "__bi_noise_1__(" : "_msl_bi_noise_1_msl_(";
+    motor::string_t const perlin_call = hlsl ? "__bi_perlin_1_2__(" : "_msl_bi_perlin_1_2_msl_(";
 
-            void main()
-            {
-                float_t a = fract( 1.9 ) ;
-                float_t some_noise = noise_1d( vec3_t(1.0, 2.0, 4.0) ) * some_other_function( a ) ;
-            }
-        }
-
-    })" ;
-
-    motor::msl::post_parse::document_t doc = 
-        motor::msl::parser_t( "my_parser" ).process( std::move( code ) ) ;
-
-    motor::vector< motor::msl::symbol_t > config_symbols ;
-
-    ndb.insert( std::move( doc ), config_symbols ) ;    
-
-    for( auto const & c : config_symbols )
+    for( auto const & shader : generated.shaders )
     {
-        motor::msl::generatable_t res = motor::msl::dependency_resolver_t().resolve( &ndb, c ) ;
-        if( res.missing.size() != 0 )
+        auto const code = msl_test::compact( shader.codes.front().shader );
+
+        // Each stage contains helper definitions. Check the calls in the actual shader code.
+        if( code.find( "return" + noise_call + "y)" ) == motor::string_t::npos )
         {
-            motor::log::global_t::warning( "We have missing symbols." ) ;
-            for( auto const& s : res.missing )
-            {
-                motor::log::global_t::status( s.expand() ) ;
-            }
+            return msl_test::fail( "The scalar noise call in the helper was not expanded." );
         }
 
-        motor::msl::generator_t gen( std::move( res ) ) ;
-
+        motor::string_t expected;
+        if( shader.type == stage::vertex_shader )
         {
-            auto gcode = gen.generate<motor::msl::glsl::glsl4_generator_t>() ;
-            int const bp = 0 ;
+            expected = noise_call + "1.0)";
+        }
+        else if( perlin )
+        {
+            expected = perlin_call + ( hlsl ? "float2" : "vec2" ) + "(1.0,2.0),50)";
+        }
+        else
+        {
+            expected = noise_call + ( hlsl ? "float3" : "vec3" ) + "(1.0,2.0,4.0))";
         }
 
+        if( code.find( "=" + expected ) == motor::string_t::npos )
         {
-            auto gcode = gen.generate<motor::msl::hlsl::hlsl5_generator_t>() ;
-            int const bp = 0 ;
-        }
-
-        {
-            auto gcode = gen.generate<motor::msl::essl::essl3_generator_t>() ;
-            int const bp = 0 ;
+            std::fprintf( stderr, "Missing noise assignment using %s.\n", expected.c_str() );
+            return false;
         }
     }
+
+    return true;
 }
 
-//*******************************************************************************
-void_t test_2( motor::io::database_mtr_t db ) noexcept
+bool_t run_case( bool_t const perlin )
 {
-    motor::msl::database_t ndb = motor::msl::database_t() ;
+    auto const expression =
+        perlin ? "perlin_1d( vec2_t( 1.0, 2.0 ) )" : "noise_1d( vec3_t( 1.0, 2.0, 4.0 ) )";
 
-    motor::string_t code = R"(
-    config some_config
+    motor::string_t source = R"(
+        config noise_test
+        {
+            vertex_shader
+            {
+                in vec4_t pos : position ;
+                out vec4_t pos : position ;
+
+                float_t sample_noise( float_t y )
+                {
+                    return noise_1d( y ) ;
+                }
+
+                void main()
+                {
+                    out.pos = in.pos ;
+                    out.pos.x = noise_1d( 1.0 ) ;
+                    out.pos.y = sample_noise( in.pos.y ) ;
+                }
+            }
+
+            pixel_shader
+            {
+                out vec4_t color : color ;
+
+                float_t sample_noise( float_t y )
+                {
+                    return noise_1d( y ) ;
+                }
+
+                void main()
+                {
+                    float_t value = )";
+    source += expression;
+    source += R"( ;
+                    out.color = vec4_t( value, sample_noise( 0.5 ), value, 1.0 ) ;
+                }
+            }
+        }
+    )";
+
+    msl::database_t database;
+    msl::symbols_t symbols;
+    database.insert( msl::parser_t( "noise_test" ).process( std::move( source ) ), symbols );
+
+    msl::generatable_t resolved;
+    if( !msl_test::resolve( database, symbols, "noise_test", resolved ) )
     {
-        vertex_shader
-        {
-            float_t some_other_function( float_t y )
-            {
-                return noise_1d( y ) ;
-            }
-
-            void main()
-            {
-                float_t a = fract( 1.9 ) ;
-                float_t r2 = noise_1d( 1.0 ) * some_other_function( a ) ;
-            }
-        }
-    
-        pixel_shader
-        {
-            float_t some_other_function( float_t y )
-            {
-                return noise_1d( y ) ;
-            }
-
-            void main()
-            {
-                float_t a = fract( 1.9 ) ;
-                float_t some_noise = perlin_1d( vec3_t(1.0, 2.0, 4.0) ) * some_other_function( a ) ;
-            }
-        }
-
-    })" ;
-
-    motor::msl::post_parse::document_t doc = 
-        motor::msl::parser_t( "my_parser" ).process( std::move( code ) ) ;
-
-    motor::vector< motor::msl::symbol_t > config_symbols ;
-
-    ndb.insert( std::move( doc ), config_symbols ) ;    
-
-    for( auto const & c : config_symbols )
-    {
-        motor::msl::generatable_t res = motor::msl::dependency_resolver_t().resolve( &ndb, c ) ;
-        if( res.missing.size() != 0 )
-        {
-            motor::log::global_t::warning( "We have missing symbols." ) ;
-            for( auto const& s : res.missing )
-            {
-                motor::log::global_t::status( s.expand() ) ;
-            }
-        }
-
-        motor::msl::generator_t gen( std::move( res ) ) ;
-
-        {
-            auto gcode = gen.generate<motor::msl::glsl::glsl4_generator_t>() ;
-            int const bp = 0 ;
-        }
-
-        {
-            auto gcode = gen.generate<motor::msl::hlsl::hlsl5_generator_t>() ;
-            int const bp = 0 ;
-        }
-
-        {
-            auto gcode = gen.generate<motor::msl::essl::essl3_generator_t>() ;
-            int const bp = 0 ;
-        }
+        return false;
     }
+
+    msl::generator_t generator( std::move( resolved ) );
+    auto const glsl = generator.generate< msl::glsl::glsl4_generator_t >();
+    auto const hlsl = generator.generate< msl::hlsl::hlsl5_generator_t >();
+    auto const essl = generator.generate< msl::essl::essl3_generator_t >();
+
+    return check_noise( glsl, msl::api_type::gl4, perlin ) &&
+           check_noise( hlsl, msl::api_type::d3d11, perlin ) &&
+           check_noise( essl, msl::api_type::es3, perlin );
 }
+} // namespace
 
-#if 0
-//*******************************************************************************
-void_t test_1( motor::io::database_mtr_t db ) noexcept
+int_t main( void_t )
 {
-    motor::msl::database_t ndb = motor::msl::database_t() ;
+    bool_t const noise = run_case( false );
+    bool_t const perlin = run_case( true );
 
-    motor::string_t code = R"(
-    config some_config
-    {
-        vertex_shader
-        {
-            in vec4_t pos : position ;
-            in vec4_t color : color ;
-
-            out vec4_t pos : position ;
-            out vec4_t color : color ;
-
-            uint_t vid : vertex_id ;
-
-            // will contain the transform feedback data
-            data_buffer_t u_data ;
-
-            void main()
-            {
-                int_t idx = vid / 4 ;
-                vec4_t pos = fetch_data( u_data, (idx << 2) + 0 ) ; 
-                //vec4_t vel = fetch_data( u_data, (idx << 2) + 1 ) ;
-
-                pos = vec4_t( pos.xyz ' vec3_t(0.001, 0.001, 0.001), 1.0 ) ;
-                out.color = in.color ;
-                out.pos = ((in.pos'vec4_t(0.01,0.01,0.01,1.0))+ vec4_t(pos.xyz,0.0)) ;
-            }
-        }
-
-        pixel_shader
-        {
-            in vec4_t color : color ;
-            out vec4_t color : color ;
-
-            void main()
-            {
-                out.color = in.color ;
-            }
-        }
-    })" ;
-
-    motor::msl::post_parse::document_t doc = 
-        motor::msl::parser_t( code ).process( std::move( file ) ) ;
-
-    motor::vector< motor::msl::symbol_t > config_symbols ;
-
-    ndb.insert( std::move( doc ), config_symbols ) ;    
-
-    for( auto const & c : config_symbols )
-    {
-        motor::msl::generatable_t res = motor::msl::dependency_resolver_t().resolve( ndb, c ) ;
-        if( res.missing.size() != 0 )
-        {
-            motor::log::global_t::warning( "We have missing symbols." ) ;
-            for( auto const& s : res.missing )
-            {
-                motor::log::global_t::status( s.expand() ) ;
-            }
-        }
-
-        motor::msl::generator_t gen( std::move( res ) ) ;
-
-        {
-            auto code = gen.generate<motor::msl::glsl::generator_t>() ;
-            int const bp = 0 ;
-        }
-
-        {
-            auto code = gen.generate<motor::msl::hlsl::generator_t>() ;
-            int const bp = 0 ;
-        }
-    }
-}
-
-
-//*******************************************************************************
-void_t test_2( motor::io::database_mtr_t db )
-{
-    motor::msl::database_mtr_t ndb = motor::shared( motor::msl::database_t() ) ;
-    motor::vector< motor::io::location_t > shader_locations = {
-        motor::io::location_t( "shaders.test_if.msl" )
-    };
-
-    motor::vector< motor::msl::symbol_t > config_symbols ;
-
-    #if 0
-    for( auto const& l : shader_locations )
-    {
-        motor::format::module_registry_res_t mod_reg = motor::format::global_t::registry() ;
-        auto fitem2 = mod_reg->import_from( l, db ) ;
-
-        motor::format::nsl_item_res_t ii = fitem2.get() ;
-        if( ii.is_valid() ) ndb->insert( std::move( std::move( ii->doc ) ), config_symbols ) ;
-    }
-    #endif
-    for( auto const & c : config_symbols )
-    {
-        motor::msl::generatable_t res = motor::msl::dependency_resolver_t().resolve( motor::share( ndb ), c ) ;
-        if( res.missing.size() != 0 )
-        {
-            motor::log::global_t::warning( "We have missing symbols." ) ;
-            for( auto const& s : res.missing )
-            {
-                motor::log::global_t::status( s.expand() ) ;
-            }
-        }
-
-        {
-            auto code = motor::msl::generator_t( std::move( res ) ).generate<motor::msl::glsl::generator_t>() ;
-            int const bp = 0 ;
-        }
-
-        {
-            auto code = motor::msl::generator_t( std::move( res ) ).generate<motor::msl::hlsl::generator_t>() ;
-            int const bp = 0 ;
-        }
-    }
-
-    motor::release( motor::move( ndb ) ) ;
-}
-
-void_t test_3( motor::io::database_mtr_t db )
-{
-    motor::msl::database_mtr_t ndb = motor::shared( motor::msl::database_t() ) ;
-    motor::vector< motor::io::location_t > shader_locations = {
-        motor::io::location_t( "shaders.build_ins.msl" )
-    };
-
-    motor::vector< motor::msl::symbol_t > config_symbols ;
-
-    #if 0
-    for( auto const& l : shader_locations )
-    {
-        motor::format::module_registry_res_t mod_reg = motor::format::global_t::registry() ;
-        auto fitem2 = mod_reg->import_from( l, db ) ;
-
-        motor::format::nsl_item_res_t ii = fitem2.get() ;
-        if( ii.is_valid() ) ndb->insert( std::move( std::move( ii->doc ) ), config_symbols ) ;
-    }
-    #endif
-    for( auto const & c : config_symbols )
-    {
-        motor::msl::generatable_t res = motor::msl::dependency_resolver_t().resolve( motor::share( ndb ), c ) ;
-        if( res.missing.size() != 0 )
-        {
-            motor::log::global_t::warning( "We have missing symbols." ) ;
-            for( auto const& s : res.missing )
-            {
-                motor::log::global_t::status( s.expand() ) ;
-            }
-        }
-
-        {
-            auto code = motor::msl::generator_t( std::move( res ) ).generate<motor::msl::glsl::generator_t>() ;
-            int const bp = 0 ;
-        }
-
-        {
-            auto code = motor::msl::generator_t( std::move( res ) ).generate<motor::msl::hlsl::generator_t>() ;
-            int const bp = 0 ;
-        }
-    }
-}
-
-void_t test_4( motor::io::database_mtr_t db )
-{
-    motor::msl::database_mtr_t ndb = motor::shared( motor::msl::database_t() ) ;
-    motor::vector< motor::io::location_t > shader_locations = {
-        motor::io::location_t( "shaders.main_early_return.msl" )
-    };
-
-    motor::vector< motor::msl::symbol_t > config_symbols ;
-
-    #if 0
-    for( auto const& l : shader_locations )
-    {
-        motor::format::module_registry_res_t mod_reg = motor::format::global_t::registry() ;
-        auto fitem2 = mod_reg->import_from( l, db ) ;
-
-        motor::format::nsl_item_res_t ii = fitem2.get() ;
-        if( ii.is_valid() ) ndb->insert( std::move( std::move( ii->doc ) ), config_symbols ) ;
-    }
-    #endif
-    for( auto const & c : config_symbols )
-    {
-        motor::msl::generatable_t res = motor::msl::dependency_resolver_t().resolve( motor::share( ndb ), c ) ;
-        if( res.missing.size() != 0 )
-        {
-            motor::log::global_t::warning( "We have missing symbols." ) ;
-            for( auto const& s : res.missing )
-            {
-                motor::log::global_t::status( s.expand() ) ;
-            }
-        }
-
-        {
-            auto code = motor::msl::generator_t( std::move( res ) ).generate<motor::msl::glsl::generator_t>() ;
-            int const bp = 0 ;
-        }
-
-        {
-            auto code = motor::msl::generator_t( std::move( res ) ).generate<motor::msl::hlsl::generator_t>() ;
-            int const bp = 0 ;
-        }
-    }
-}
-
-void_t test_5( motor::io::database_mtr_t db )
-{
-    motor::msl::database_mtr_t ndb = motor::shared( motor::msl::database_t() ) ;
-    motor::vector< motor::io::location_t > shader_locations = {
-        motor::io::location_t( "shaders.inout.msl" )
-    };
-
-    motor::vector< motor::msl::symbol_t > config_symbols ;
-
-    #if 0
-    for( auto const& l : shader_locations )
-    {
-        motor::format::module_registry_res_t mod_reg = motor::format::global_t::registry() ;
-        auto fitem2 = mod_reg->import_from( l, db ) ;
-
-        motor::format::nsl_item_res_t ii = fitem2.get() ;
-        if( ii.is_valid() ) ndb->insert( std::move( std::move( ii->doc ) ), config_symbols ) ;
-    }
-    #endif
-
-    for( auto const & c : config_symbols )
-    {
-        motor::msl::generatable_t res = motor::msl::dependency_resolver_t().resolve( motor::share( ndb ), c ) ;
-        if( res.missing.size() != 0 )
-        {
-            motor::log::global_t::warning( "We have missing symbols." ) ;
-            for( auto const& s : res.missing )
-            {
-                motor::log::global_t::status( s.expand() ) ;
-            }
-        }
-
-        {
-            auto code = motor::msl::generator_t( std::move( res ) ).generate<motor::msl::glsl::generator_t>() ;
-            int const bp = 0 ;
-        }
-
-        {
-            auto code = motor::msl::generator_t( std::move( res ) ).generate<motor::msl::hlsl::generator_t>() ;
-            int const bp = 0 ;
-        }
-    }
-}
-
-#endif
-
-int main( int argc, char ** argv )
-{
-    motor::io::database_mtr_t db = motor::shared(
-        motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" ) ) ;
-
-    
-    test_1( db ) ;
-    test_2( db ) ;
-    //test_3( db ) ;
-
-    //test_4( db ) ;
-    //test_5( db ) ;
-    //test_6( db ) ;
-    
-
-    motor::release( motor::move( db ) ) ;
-
-
-    motor::concurrent::global_t::deinit() ;
-    motor::io::global_t::deinit() ;
-    motor::log::global_t::deinit() ;
-    motor::memory::global_t::dump_to_std() ;
-
-    return 0 ;
+    return msl_test::finish( noise && perlin );
 }

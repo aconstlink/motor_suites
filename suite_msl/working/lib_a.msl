@@ -1,0 +1,7 @@
+library lib_a
+{
+    vec3_t shift( vec3_t value )
+    {
+        return value + vec3_t( 0.5, 0.0, 0.0 ) ;
+    }
+}
