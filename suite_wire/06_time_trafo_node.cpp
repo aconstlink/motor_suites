@@ -31,24 +31,24 @@ class test_app : public motor::application::app
 
     void_t sample( float_t const time ) noexcept
     {
-        _node.borrow_time_is()->set_value( time );
+        _node.in.time.set( time );
         _node.execute();
     }
 
     void_t rebuild() noexcept
     {
         _node.set_time_mode( _looped ? node_t::time_mode::looped : node_t::time_mode::continuous );
-        _node.borrow_start_is()->set_value( _start );
-        _node.borrow_duration_is()->set_value( _duration );
+        _node.in.start.set( _start );
+        _node.in.duration.set( _duration );
 
         // Sample the node itself. The cursor is evaluated separately, at its exact time.
         for( int_t i = 0; i < count; ++i )
         {
             _input[ i ] = float_t( i ) / samples_per_second;
             sample( _input[ i ] );
-            _local[ i ] = _node.borrow_time_local_os()->get_value();
-            _normalized[ i ] = _node.borrow_time_normalized_os()->get_value();
-            _active[ i ] = _node.borrow_active_os()->get_value() ? 1.0f : 0.0f;
+            _local[ i ] = _node.out.local_time.get();
+            _normalized[ i ] = _node.out.normalized_time.get();
+            _active[ i ] = _node.out.active.get() ? 1.0f : 0.0f;
         }
     }
 
@@ -84,12 +84,11 @@ class test_app : public motor::application::app
     {
         sample( _time );
         ImGui::Text( "time: %.3f s     time_local: %.3f s     time_normalized: %.3f     active: %s",
-            _time, _node.borrow_time_local_os()->get_value(),
-            _node.borrow_time_normalized_os()->get_value(),
-            _node.borrow_active_os()->get_value() ? "true" : "false" );
+            _time, _node.out.local_time.get(), _node.out.normalized_time.get(),
+            _node.out.active.get() ? "true" : "false" );
 
-        float_t const h = std::max( 160.0f,
-            ( ImGui::GetContentRegionAvail().y - ImGui::GetStyle().ItemSpacing.y ) * 0.5f );
+        float_t const h = std::max(
+            160.0f, ( ImGui::GetContentRegionAvail().y - ImGui::GetStyle().ItemSpacing.y ) * 0.5f );
         if( ImPlot::BeginPlot( "##seconds", { -1, h } ) )
         {
             ImPlot::SetupAxes( nullptr, "Time (s)" );
