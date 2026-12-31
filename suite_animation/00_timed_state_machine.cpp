@@ -18,7 +18,7 @@ using namespace motor::core::types;
 namespace
 {
 enum class phase
-{   
+{
     hidden,
     appearing,
     visible,
@@ -140,9 +140,12 @@ class test_app : public motor::application::app
 
             switch( p.call_type )
             {
-            case event_t::leave: return result::ok;
-            case event_t::abort: return result::failed;
-            case event_t::enter: break; // Notification only; the machine ignores the result.
+            case event_t::leave:
+                return result::ok;
+            case event_t::abort:
+                return result::failed;
+            case event_t::enter:
+                break; // Notification only; the machine ignores the result.
             }
             return result::stay;
         } );
@@ -164,8 +167,8 @@ class test_app : public motor::application::app
             std::snprintf( title, sizeof( title ), "%s  %zu ms", p.name, p.duration );
             motor::tool::imgui::graph_viewer_t::node_info n;
             n.title = title;
-            n.pos = { p.x, p.y };
-            n.size = { 195.0f, 40.0f };
+            n.pos = motor::math::vec2f_t{ p.x, p.y };
+            n.size = motor::math::vec2f_t{ 195.0f, 40.0f };
             n.header_color = p.id == phase::abort ? ImColor( 136, 61, 63 ) : ImColor( 51, 88, 103 );
             n.body_color = ImColor( 40, 47, 50 );
             n.border_color = ImColor( 108, 125, 131 );
