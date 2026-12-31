@@ -56,12 +56,12 @@ class fxaa_app : public motor::application::app
                       .resize( 6 )
                       .update< vec2_t >( []( vec2_t * const p, size_t const )
         {
-            p[ 0 ] = { -1, -1 };
-            p[ 1 ] = { -1, 1 };
-            p[ 2 ] = { 1, 1 };
+            p[ 0 ] = vec2_t{ -1, -1 };
+            p[ 1 ] = vec2_t{ -1, 1 };
+            p[ 2 ] = vec2_t{ 1, 1 };
             p[ 3 ] = p[ 0 ];
             p[ 4 ] = p[ 2 ];
-            p[ 5 ] = { 1, -1 };
+            p[ 5 ] = vec2_t{ 1, -1 };
         } );
 
         // fxaa_stage links this geometry by name.
