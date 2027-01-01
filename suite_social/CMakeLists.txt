@@ -31,3 +31,10 @@ foreach( _test ${tests} )
       RUNTIME DESTINATION bin )
 
 endforeach()
+
+# Manual live example. Keep the existing local credential directory in place.
+add_executable( 02_client_twitch_irc 02_client_twitch_irc.cpp )
+target_link_libraries( 02_client_twitch_irc PRIVATE motor::network motor::platform motor::social motor::io )
+target_compile_definitions( 02_client_twitch_irc PRIVATE DATAPATH="${CMAKE_CURRENT_SOURCE_DIR}/../suite_network" )
+set_target_properties( 02_client_twitch_irc PROPERTIES FOLDER "suites/suite_social" )
+install( TARGETS 02_client_twitch_irc EXPORT suites-targets RUNTIME DESTINATION bin )

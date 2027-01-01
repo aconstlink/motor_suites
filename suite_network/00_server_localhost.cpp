@@ -1,119 +1,97 @@
+#include "localhost.hpp"
 
-#include <motor/network/typedefs.h>
 #include <motor/platform/network/network_module_creator.hpp>
 
-#include <thread>
-#include <chrono>
-
-using namespace motor::core::types ;
-
-bool_t done = false ;
-
-namespace this_file
+namespace
 {
-    using clk_t = std::chrono::high_resolution_clock ;
+using namespace motor::core::types;
+namespace net = motor::network;
 
-    class my_server_handler : public motor::network::iserver_handler
-    {
-        struct client_data
-        {
-            clk_t::time_point tp ;
-
-            motor::network::ipv4::address_t addr ;
-            bool_t do_handshake_sent ;
-            bool_t do_handshake_recv ;
-
-            motor::string_t send_buffer ;
-            motor::string_t recv_buffer ;
-        };
-
-        motor::vector< client_data > clients ;
-
-        virtual motor::network::accept_result on_accept( motor::network::client_id_t const cid,
-            motor::network::ipv4::address_cref_t addr ) noexcept
-        {
-            motor::log::global_t::status( "[my_server_handler] : on_accept" ) ;
-
-            if ( clients.size() <= cid ) clients.resize( cid + 1 ) ;
-
-            clients[cid] = client_data { clk_t::now(), addr, false, false } ;
-
-            return motor::network::accept_result::ok ;
-        }
-
-        virtual void_t on_close( motor::network::client_id_t const ) noexcept
-        {
-            motor::log::global_t::status( "[my_server_handler] : client closed connection" ) ;
-        }
-
-        virtual motor::network::receive_result on_receive(
-            motor::network::client_id_t const cid, byte_cptr_t byte, size_t const sib ) noexcept
-        {
-            auto & cd = clients[ cid ] ;
-
-            cd.recv_buffer = motor::string_t( char_cptr_t(byte), sib ) ;
-
-            // handshake section
-            if ( !cd.do_handshake_recv )
-            {
-                if ( cd.recv_buffer == motor::string_t( "ok" ) )
-                {
-                    cd.do_handshake_recv = true ;
-                }
-            }
-
-            return motor::network::receive_result::ok ;
-        }
-
-        virtual motor::network::transmit_result on_send(
-            motor::network::client_id_t const cid, byte_cptr_t & buffer, size_t & num_sib ) noexcept
-        {
-            auto & cd = clients[ cid ] ;
-
-            // handshake section
-            if ( !cd.do_handshake_sent )
-            {
-                motor::log::global_t::status( "[my_server_handler] : sending initial handshake" ) ;
-
-                cd.send_buffer = motor::string_t( "Hello Client" ) ;
-                buffer = (byte_cptr_t) cd.send_buffer.c_str() ;
-                num_sib = cd.send_buffer.size() ;
-
-                cd.do_handshake_sent = true ;
-            }
-
-            return motor::network::transmit_result::ok ;
-        }
-
-        virtual motor::network::server_decision on_update( motor::network::client_id_t const cid ) noexcept
-        {
-            if( (clk_t::now() - clients[cid].tp) >= std::chrono::seconds(3) )
-            {
-                clients.erase( clients.begin() + cid ) ;
-                motor::log::global_t::status( "Shutting down client now." ) ;
-                return motor::network::server_decision::shutdown_client ;
-            }
-            return motor::network::server_decision::keep_going ;
-        }
-    };
-}
-
-int main( int argc, char ** argv )
+class server final : public net::iserver_handler
 {
-    auto mod = motor::platform::network_module_creator::create() ;
-    
-    // platform not supported
-    if ( mod == nullptr ) return 1 ;
-    
-    
-    mod->create_tcp_server( { "my server", motor::network::ipv4::binding_point { 3456 },
-        motor::shared( this_file::my_server_handler() ) } ) ;
+    loopback::exchange & _exchange;
+    std::string_view _remaining = loopback::reply;
+    bool_t _accepted = false;
+    bool_t _greeted = false;
 
-    while ( !done )
+  public:
+
+    explicit server( loopback::exchange & state ) noexcept : _exchange( state ) {}
+
+    net::accept_result on_accept(
+        net::client_id_t const, net::ipv4::address_cref_t address ) noexcept override
     {
-        //motor::log::global_t::status("waiting in main loop") ;
-        std::this_thread::sleep_for( std::chrono::seconds( 2 ) ) ;
+        // This example serves exactly one loopback client.
+        if( _accepted || !( address == net::ipv4::address_t( 127, 0, 0, 1 ) ) )
+        {
+            return net::accept_result::no_accept;
+        }
+
+        _accepted = true;
+        return net::accept_result::ok;
     }
 
-    return 0 ;
+    net::transmit_result on_send(
+        net::client_id_t const, byte_cptr_t & data, size_t & size ) noexcept override
+    {
+        data = nullptr;
+        size = 0;
+
+        if( !_greeted )
+        {
+            data = reinterpret_cast< byte_cptr_t >( loopback::greeting.data() );
+            size = loopback::greeting.size();
+            _greeted = true;
+        }
+
+        return net::transmit_result::ok;
+    }
+
+    net::receive_result on_receive(
+        net::client_id_t const, byte_cptr_t const data, size_t const size ) noexcept override
+    {
+        if( !_greeted || !loopback::consume( _remaining, data, size ) )
+        {
+            _exchange.finish( loopback::result::unexpected_message );
+        }
+        else if( _remaining.empty() )
+        {
+            _exchange.finish( loopback::result::passed );
+        }
+
+        return net::receive_result::ok;
+    }
+
+    net::server_decision on_update( net::client_id_t const ) noexcept override
+    {
+        return _exchange.done() ? net::server_decision::shutdown_client
+                                : net::server_decision::keep_going;
+    }
+
+    void_t on_close( net::client_id_t const ) noexcept override
+    {
+        _exchange.finish( loopback::result::disconnected );
+    }
+};
+} // namespace
+
+int_t main( void_t )
+{
+    motor::mtr_release_guard< net::imodule_t > module(
+        motor::platform::network_module_creator::create() );
+
+    if( !module.is_valid() ) return 1;
+
+    static loopback::exchange state( std::chrono::seconds( 30 ) );
+    auto const address = net::ipv4::binding_point_t::localhost_at( loopback::port );
+    auto const id =
+        module->create_tcp_server( { "localhost", address, motor::shared( server( state ) ) } );
+
+    if( id == net::socket_id_t( -1 ) )
+    {
+        std::fputs( "Could not start the TCP server.\n", stderr );
+        return 1;
+    }
+
+    return state.wait();
 }
