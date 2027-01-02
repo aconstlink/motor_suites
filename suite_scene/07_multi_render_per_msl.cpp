@@ -1,728 +1,187 @@
+// SPDX-FileCopyrightText: 2023-2026 Alex Link
+// SPDX-License-Identifier: MIT
 
-
-#include <motor/profiling/probe_guard.hpp>
+#include "scene_geometry.hpp"
+#include "scene_objects.hpp"
 
 #include <motor/platform/global.h>
-
-#include <motor/geometry/mesh/tri_mesh.h>
-#include <motor/geometry/mesh/flat_tri_mesh.h>
-#include <motor/geometry/3d/cube.h>
-#include <motor/geometry/3d/tetra.h>
-
-#include <motor/controls/types/ascii_keyboard.hpp>
-#include <motor/controls/types/three_mouse.hpp>
-
-#include <motor/gfx/manager/msl_manager.h>
 #include <motor/gfx/camera/generic_camera.h>
+#include <motor/gfx/manager/msl_manager.h>
 #include <motor/math/utility/angle.hpp>
 
-#include <motor/scene/node/logic_group.h>
-#include <motor/scene/node/logic_leaf.h>
-
-#include <motor/scene/component/name_component.hpp>
-#include <motor/scene/component/graphics/geometry_name_component.hpp>
-#include <motor/scene/component/graphics/msl_component.h>
-#include <motor/scene/component/graphics/render_settings_component.hpp>
-#include <motor/scene/component/trafo3d_component.h>
-#include <motor/scene/component/camera_component.h>
-
-#include <motor/scene/visitor/variable_update_visitor.hpp>
-#include <motor/scene/visitor/trafo_visitor.h>
-#include <motor/scene/visitor/graphics/render_visitor.h>
 #include <motor/scene/visitor/graphics/add_msl_to_set_visitor.hpp>
+#include <motor/scene/visitor/graphics/render_visitor.h>
+#include <motor/scene/visitor/trafo_visitor.h>
+#include <motor/scene/visitor/variable_update_visitor.hpp>
 
-#include <motor/tool/imgui/node_kit/imgui_node_visitor.h>
-
-#include <motor/log/global.h>
-#include <motor/memory/global.h>
-#include <motor/concurrent/global.h>
-
-#include <future>
-
-namespace this_file
-{
 using namespace motor::core::types;
 
-class my_app : public motor::application::app
+namespace
 {
-    motor_this_typedefs( my_app );
 
-    motor::math::vec4ui_t fb_dims = motor::math::vec4ui_t( 0, 0, 1920, 1080 );
+class test_app : public motor::application::app
+{
+    static constexpr size_t shader_set = 0;
+    motor::graphics::geometry_object_t _cube;
+    motor::graphics::geometry_object_t _tetra;
 
-    motor::scene::node_mtr_t _root;
-    motor::scene::node_mtr_t _selected = nullptr;
+    motor::scene::node_mtr_t _root = nullptr;
+    motor::gfx::msl_manager_mtr_t _shaders = nullptr;
 
-    motor::graphics::state_object_mtr_t root_so;
+    motor::graphics::state_object_t _base{ "Two camera views" };
+    motor::gfx::generic_camera_t _front{ 800.0f, 600.0f, 1.0f, 1000.0f };
+    motor::gfx::generic_camera_t _side{ 800.0f, 600.0f, 1.0f, 1000.0f };
 
-    motor::graphics::geometry_object_t geo_obj1;
-    motor::graphics::geometry_object_t geo_obj2;
-
-    motor::gfx::generic_camera_mtr_t _camera_0;
-    motor::gfx::generic_camera_mtr_t _camera_1;
-
-    motor::gfx::msl_manager_mtr_t _mslm;
-    size_t _reg0 = size_t(-1) ;
-
-    bool_t _msls_are_init = false;
-    bool_t _button_pressed = true;
-
-    void_t init_manager_shaders( motor::gfx::msl_manager_mtr_t mgr ) noexcept
+    void_t init_shader( void_t )
     {
+        _shaders =
+            motor::shared( motor::gfx::msl_manager_t( motor::shared( motor::io::database_t() ) ) );
+        _shaders->register_funk(
+            [ this ]( motor::string_in_t, motor::graphics::msl_object_mtr_t const msl )
         {
-            motor::string_t shd = R"(
-                config any_effect
-                {
-                    vertex_shader
-                    {
-                        mat4_t proj : projection ;
-                        mat4_t view : view ;
-                        mat4_t world : world ;
-
-                        in vec3_t pos : position ;
-                        in vec3_t nrm : normal ;
-                        in vec2_t tx : texcoord ;
-
-                        out vec4_t pos : position ;
-                        out vec2_t tx : texcoord ;
-                        out vec3_t nrm : normal ;
-
-                        void main()
-                        {
-                            vec3_t pos = in.pos ;
-                            pos.xyz = pos.xyz * 10.0 ;
-                            out.tx = in.tx ;
-                            out.pos = proj * view * world * vec4_t( pos, 1.0 ) ;
-                            out.nrm = normalize( world * vec4_t( in.nrm, 0.0 ) ).xyz ;
-                        }
-                    }
-
-                    pixel_shader
-                    {
-                        tex2d_t tex ;
-                        vec4_t color ;
-
-                        in vec2_t tx : texcoord ;
-                        in vec3_t nrm : normal ;
-                        out vec4_t color0 : color0 ;
-
-                        void main()
-                        {
-                            float_t light = dot( normalize( in.nrm ), normalize( vec3_t( 1.0, 1.0, 0.5) ) ) ;
-                            out.color0 = vec4_t( light, light, light, 1.0 ) ;
-                            out.color0 = out.color0 ' vec4_t( color.xyz, 1.0 ) ;
-                        }
-                    }
-                })";
-
-            mgr->add( "any_effect", shd );
-            // variables are set when the shader is done.
-            // @see on_update
-        }
-
-        {
-            motor::string_t shd = R"(
-                config render_config_1
-                {
-                    vertex_shader
-                    {
-                        mat4_t proj : projection ;
-                        mat4_t view : view ;
-                        mat4_t world : world ;
-
-                        in vec3_t pos : position ;
-                        in vec3_t nrm : normal ;
-                        in vec2_t tx : texcoord ;
-
-                        out vec4_t pos : position ;
-                        out vec2_t tx : texcoord ;
-                        out vec3_t nrm : normal ;
-
-                        void main()
-                        {
-                            vec3_t pos = in.pos ;
-                            pos.xyz = pos.xyz * 10.0 ;
-                            out.tx = in.tx ;
-                            out.pos = proj * view * world * vec4_t( pos, 1.0 ) ;
-                            out.nrm = normalize( world * vec4_t( in.nrm, 0.0 ) ).xyz ;
-                        }
-                    }
-
-                    pixel_shader
-                    {
-                        tex2d_t tex ;
-                        vec4_t color ;
-
-                        in vec2_t tx : texcoord ;
-                        in vec3_t nrm : normal ;
-                        out vec4_t color0 : color0 ;
-
-                        void main()
-                        {
-                            float_t light = dot( normalize( in.nrm ), normalize( vec3_t( 1.0, 1.0, 0.5) ) ) ;
-                            out.color0 = vec4_t( light, light, light, 1.0 ) ;
-                            out.color0 = out.color0 ' vec4_t( vec3_t(1.0,1.0,1.0) - color.xyz, 1.0 ) ;
-                        }
-                    }
-                })";
-
-            mgr->add( "shader_1", shd );
-            // variables are set when the shader is done.
-            // @see on_update
-        }
-
-        _reg0 = _mslm->register_funk(
-            [ this ]( motor::string_in_t msl_name, motor::graphics::msl_object_mtr_t msl )
-        {
-            if( msl_name == "any_effect" )
+            motor::scene::add_msl_to_set_visitor_t add_shader( shader_set, motor::share( msl ),
+                []( motor::string_in_t name, motor::graphics::variable_set_mtr_t const variables )
             {
-                motor::scene::add_msl_to_set_visitor_t v( 0, motor::share( msl ),
-                    [ & ]( motor::string_in_t node_name, motor::graphics::variable_set_mtr_t vs )
-                {
-                    if( node_name == "Render Object 0" )
-                    {
-                        auto * var = vs->data_variable< motor::math::vec4f_t >( "color" );
-                        var->set( motor::math::vec4f_t( 0.0f, 0.0f, 1.0f, 1.0f ) );
-                    }
-                    else if( node_name == "Render Object 1" )
-                    {
-                        auto * var = vs->data_variable< motor::math::vec4f_t >( "color" );
-                        var->set( motor::math::vec4f_t( 1.0f, 0.0f, 0.0f, 1.0f ) );
-                    }
+                auto * const value = variables->data_variable< motor::math::vec4f_t >( "color" );
+                value->set( scene_objects::color( name, 1.0f ) );
+            } );
 
-                    // apply on all others
-                    else
-                    {
-                        auto * var = vs->data_variable< motor::math::vec4f_t >( "color" );
-                        var->set( motor::math::vec4f_t( 0.0f, 1.0f, 0.0f, 1.0f ) );
-                    }
-                } );
-                motor::scene::node_t::traverser( _root ).apply( &v );
-            }
-
-            // added but not rendered.
-            if( msl_name == "shader_1" )
-            {
-                motor::scene::add_msl_to_set_visitor_t v( 1, motor::share( msl ),
-                    [ & ]( motor::string_in_t node_name, motor::graphics::variable_set_mtr_t vs )
-                {
-                    auto * var = vs->data_variable< motor::math::vec4f_t >( "color" );
-                    var->set( motor::math::vec4f_t( 0.0f, 1.0f, 1.0f, 1.0f ) );
-                } );
-                motor::scene::node_t::traverser( _root ).apply( &v );
-            }
+            motor::scene::node_t::traverser( _root ).apply( &add_shader );
         } );
+        _shaders->add( "scene_color", scene_objects::color_shader() );
     }
 
-    void_t release_manager_shaders( void_t ) noexcept {}
-
-    //******************************************************************************************************
-    virtual void_t on_init( void_t ) noexcept
+    void_t on_init( void_t ) noexcept override
     {
-        MOTOR_PROBE( "application", "on_init" );
+        motor::application::window_info_t wi;
+        wi.window_name = "Two camera views with one MSL shader";
+        wi.w = 800;
+        wi.h = 600;
+        wi.gen = motor::application::graphics_generation::gen4_gl4;
 
-        // #1 : init window
+        send_window_message( create_window( wi ), []( window_view & window )
         {
-            motor::application::window_info_t wi;
-            wi.x = 100;
-            wi.y = 100;
-            wi.w = 800;
-            wi.h = 600;
-            wi.gen = motor::application::graphics_generation::gen4_gl4;
+            window.send_message( motor::application::show_message( { true } ) );
+            window.send_message( motor::application::vsync_message_t( { true } ) );
+        } );
 
-            this_t::send_window_message( this_t::create_window( wi ),
-                [ & ]( motor::application::app::window_view & wnd )
-            {
-                wnd.send_message( motor::application::show_message( { true } ) );
-                wnd.send_message( motor::application::cursor_message_t( { true } ) );
-                wnd.send_message( motor::application::vsync_message_t( { true } ) );
-            } );
-        }
+        auto const fov = motor::math::angle< float_t >::degree_to_radian( 45.0f );
+        motor::math::vec3f_t const up( 0.0f, 1.0f, 0.0f );
 
-        // #2 : init window
-        {
-            motor::application::window_info_t wi;
-            wi.x = 900;
-            wi.y = 100;
-            wi.w = 800;
-            wi.h = 600;
-            wi.gen = motor::application::graphics_generation::gen4_auto;
+        _front.perspective_fov( fov );
+        _front.look_at(
+            motor::math::vec3f_t( 0.0f, 0.0f, 100.0f ), up, motor::math::vec3f_t( 0.0f ) );
 
-            this_t::send_window_message( this_t::create_window( wi ),
-                [ & ]( motor::application::app::window_view & wnd )
-            {
-                wnd.send_message( motor::application::show_message( { true } ) );
-                wnd.send_message( motor::application::cursor_message_t( { true } ) );
-                wnd.send_message( motor::application::vsync_message_t( { true } ) );
-            } );
-        }
+        _side.perspective_fov( fov );
+        _side.look_at( motor::math::vec3f_t( 50.0f, 50.0f, 100.0f ), up,
+            motor::math::vec3f_t( 0.0f, 30.0f, 0.0f ) );
 
-        // camera
-        {
-            auto cam = motor::gfx::generic_camera_t( 1.0f, 1.0f, 1.0f, 1000.0f );
-            cam.perspective_fov( motor::math::angle< float_t >::degree_to_radian( 45.0f ) );
-            cam.look_at( motor::math::vec3f_t( 0.0f, 0.0f, 100.0f ),
-                motor::math::vec3f_t( 0.0f, 1.0f, 0.0f ),
-                motor::math::vec3f_t( 0.0f, 0.0f, 0.0f ) );
+        motor::graphics::render_state_sets_t state;
+        state.depth_s.do_change = true;
+        state.depth_s.ss.do_activate = false;
+        state.polygon_s.do_change = true;
+        state.polygon_s.ss.do_activate = true;
+        state.polygon_s.ss.ff = motor::graphics::front_face::clock_wise;
+        state.polygon_s.ss.cm = motor::graphics::cull_mode::back;
+        _base.add_render_state_set( state );
 
-            _camera_0 = motor::shared( std::move( cam ) );
-        }
+        _cube = scene_geometry::make_cube();
+        _tetra = scene_geometry::make_tetra();
 
-        // camera
-        {
-            auto cam = motor::gfx::generic_camera_t( 1.0f, 1.0f, 1.0f, 1000.0f );
-            cam.perspective_fov( motor::math::angle< float_t >::degree_to_radian( 45.0f ) );
-            cam.look_at( motor::math::vec3f_t( 50.0f, 50.0f, 100.0f ),
-                motor::math::vec3f_t( 0.0f, 1.0f, 0.0f ),
-                motor::math::vec3f_t( 0.0f, 30.0f, 0.0f ) );
+        motor::scene::logic_group_t root;
+        scene_objects::add_object(
+            root, "Blue cube", "cube", motor::math::vec3f_t( -10.0f, 0.0f, 0.0f ) );
+        scene_objects::add_object(
+            root, "Red tetrahedron", "tetra", motor::math::vec3f_t( 10.0f, 0.0f, 0.0f ) );
+        scene_objects::add_object(
+            root, "Green tetrahedron", "tetra", motor::math::vec3f_t( 0.0f, 30.0f, -50.0f ) );
+        _root = motor::shared( std::move( root ) );
 
-            _camera_1 = motor::shared( std::move( cam ) );
-        }
-
-        // # : make geometry
-        {
-            struct vertex
-            {
-                motor::math::vec3f_t pos;
-                motor::math::vec3f_t nrm;
-                motor::math::vec2f_t tx;
-            };
-
-            // cube
-            {
-                motor::geometry::cube_t::input_params ip;
-                ip.scale = motor::math::vec3f_t( 1.0f );
-                ip.tess = 100;
-
-                motor::geometry::tri_mesh_t tm;
-                motor::geometry::cube_t::make( &tm, ip );
-
-                motor::geometry::flat_tri_mesh_t ftm;
-                tm.flatten( ftm );
-
-                auto vb =
-                    motor::graphics::vertex_buffer_t()
-                        .add_layout_element( motor::graphics::vertex_attribute::position,
-                            motor::graphics::type::tfloat, motor::graphics::type_struct::vec3 )
-                        .add_layout_element( motor::graphics::vertex_attribute::normal,
-                            motor::graphics::type::tfloat, motor::graphics::type_struct::vec3 )
-                        .add_layout_element( motor::graphics::vertex_attribute::texcoord0,
-                            motor::graphics::type::tfloat, motor::graphics::type_struct::vec2 )
-                        .resize( ftm.get_num_vertices() )
-                        .update< vertex >( [ & ]( vertex * array, size_t const ne )
-                {
-                    for( size_t i = 0; i < ne; ++i )
-                    {
-                        array[ i ].pos = ftm.get_vertex_position_3d( i );
-                        array[ i ].nrm = ftm.get_vertex_normal_3d( i );
-                        array[ i ].tx = ftm.get_vertex_texcoord( 0, i );
-                    }
-                } );
-
-                auto ib = motor::graphics::index_buffer_t()
-                              .set_layout_element( motor::graphics::type::tuint )
-                              .resize( ftm.indices.size() )
-                              .update< uint_t >( [ & ]( uint_t * array, size_t const ne )
-                {
-                    for( size_t i = 0; i < ne; ++i ) array[ i ] = ftm.indices[ i ];
-                } );
-
-                geo_obj1 = motor::graphics::geometry_object_t( "cube",
-                    motor::graphics::primitive_type::triangles, std::move( vb ), std::move( ib ) );
-            }
-        }
-
-        // # : make geometry
-        {
-            struct vertex
-            {
-                motor::math::vec3f_t pos;
-                motor::math::vec3f_t nrm;
-                motor::math::vec2f_t tx;
-            };
-
-            // tetra
-            {
-                motor::geometry::tetra_t::input_params ip;
-                ip.scale = motor::math::vec3f_t( 1.0f );
-
-                motor::geometry::polygon_mesh pm;
-                motor::geometry::tetra::make( &pm, ip );
-
-                motor::geometry::flat_tri_mesh_t ftm;
-                pm.flatten( ftm );
-
-                auto vb =
-                    motor::graphics::vertex_buffer_t()
-                        .add_layout_element( motor::graphics::vertex_attribute::position,
-                            motor::graphics::type::tfloat, motor::graphics::type_struct::vec3 )
-                        .add_layout_element( motor::graphics::vertex_attribute::normal,
-                            motor::graphics::type::tfloat, motor::graphics::type_struct::vec3 )
-                        .add_layout_element( motor::graphics::vertex_attribute::texcoord0,
-                            motor::graphics::type::tfloat, motor::graphics::type_struct::vec2 )
-                        .resize( ftm.get_num_vertices() )
-                        .update< vertex >( [ & ]( vertex * array, size_t const ne )
-                {
-                    for( size_t i = 0; i < ne; ++i )
-                    {
-                        array[ i ].pos = ftm.get_vertex_position_3d( i );
-                        array[ i ].nrm = ftm.get_vertex_normal_3d( i );
-                        array[ i ].tx = ftm.get_vertex_texcoord( 0, i );
-                    }
-                } );
-
-                auto ib = motor::graphics::index_buffer_t()
-                              .set_layout_element( motor::graphics::type::tuint )
-                              .resize( ftm.indices.size() )
-                              .update< uint_t >( [ & ]( uint_t * array, size_t const ne )
-                {
-                    for( size_t i = 0; i < ne; ++i ) array[ i ] = ftm.indices[ i ];
-                } );
-
-                geo_obj2 = motor::graphics::geometry_object_t( "tetra",
-                    motor::graphics::primitive_type::triangles, std::move( vb ), std::move( ib ) );
-            }
-        }
-
-        // manager stuff
-        {
-            motor::io::database_t db =
-                motor::io::database_t( motor::io::path_t( DATAPATH ), "./working", "data" );
-            motor::gfx::msl_manager_t mgr( motor::shared( std::move( db ) ) );
-
-            /// this_t::init_manager_shaders( &mgr );
-
-            _mslm = motor::shared( std::move( mgr ) );
-        }
-
-        {
-            motor::graphics::state_object_t so =
-                motor::graphics::state_object_t( "root_render_states" );
-
-            {
-                motor::graphics::render_state_sets_t rss;
-                rss.depth_s.do_change = true;
-                rss.depth_s.ss.do_activate = false;
-                rss.depth_s.ss.do_depth_write = true;
-                rss.polygon_s.do_change = true;
-                rss.polygon_s.ss.do_activate = true;
-                rss.polygon_s.ss.ff = motor::graphics::front_face::clock_wise;
-                rss.polygon_s.ss.cm = motor::graphics::cull_mode::back;
-#if 0
-                // do not clear the screen, we would like to 
-                // render two times the scene with different cameras.
-                rss.clear_s.do_change = false;
-                rss.clear_s.ss.clear_color = motor::math::vec4f_t( 0.5f, 0.9f, 0.5f, 1.0f );
-                rss.clear_s.ss.do_activate = false ;
-                rss.clear_s.ss.do_color_clear = true;
-                rss.clear_s.ss.do_depth_clear = true;
-#endif
-                rss.view_s.do_change = true;
-                rss.view_s.ss.do_activate = false;
-                rss.view_s.ss.vp = motor::math::vec4ui_t( 0, 0, 500, 500 );
-                so.add_render_state_set( rss );
-            }
-
-            root_so = motor::shared( motor::graphics::state_object_t( std::move( so ) ) );
-        }
-
-        // #3 : init scene tree
-        {
-            motor::scene::logic_group_t root;
-            root.add_component( motor::shared( motor::scene::name_component_t( "my root name" ) ) );
-
-            // add camera
-            {
-                auto cam_comp = motor::scene::camera_component_t(
-                    motor::shared( motor::gfx::generic_camera_t( 800.0f, 600.0f, 1.0f, 100.0f ) ) );
-                root.add_component( motor::shared( std::move( cam_comp ) ) );
-            }
-
-            {
-                auto t = motor::shared( motor::scene::logic_group_t() );
-                {
-                    motor::scene::trafo3d_component_t tc(
-                        motor::math::m3d::trafof_t( motor::math::vec3f_t( 1.0f, 1.0f, 1.0f ),
-                            motor::math::vec3f_t( 0.0f, 0.0f, 0.0f ),
-                            motor::math::vec3f_t( 0.0f, 0.0f, 0.0f ) ) );
-
-                    t->add_component(
-                        motor::shared( motor::scene::name_component_t( "trafo node 1" ) ) );
-                    t->add_component( motor::shared( std::move( tc ) ) );
-                }
-
-                {
-                    auto rs = motor::shared( motor::scene::logic_group_t() );
-
-                    // add render settings
-                    {
-                        motor::scene::render_settings_component_t rsc( motor::share( root_so ) );
-                        rs->add_component( motor::shared( std::move( rsc ) ) );
-                    }
-
-                    // render object 1
-                    {
-                        auto rn = motor::scene::logic_leaf_t();
-                        {
-                            motor::scene::trafo3d_component_t tc( motor::math::m3d::trafof_t(
-                                motor::math::vec3f_t( 1.0f, 1.0f, 1.0f ),
-                                motor::math::vec3f_t( .0f, 0.0f, 0.0f ),
-                                motor::math::vec3f_t( -10.0f, 0.0f, 0.0f ) ) );
-
-                            rn.add_component( motor::shared( std::move( tc ) ) );
-
-                            rn.add_component( motor::shared(
-                                motor::scene::name_component_t( "Render Object 0" ) ) );
-                        }
-
-                        // add geometry name ref so the run-time can link that
-                        // geometry to the new msl in the future.
-                        {
-                            motor::scene::geometry_name_component_t gn( "cube" );
-                            rn.add_component( motor::shared( std::move( gn ) ) );
-                        }
-
-                        // add empty msl set component so the visitor can
-                        // just add a msl component to the set
-                        {
-                            auto mslset_comp = motor::scene::msl_set_component_t();
-                            rn.add_component( motor::shared( std::move( mslset_comp ) ) );
-                        }
-
-                        rs->add_child( motor::shared( std::move( rn ) ) );
-                    }
-
-#if 1
-                    // render object 2
-                    {
-                        auto rn = motor::scene::logic_leaf_t();
-                        {
-                            rn.add_component( motor::shared(
-                                motor::scene::name_component_t( "Render Object 1" ) ) );
-
-                            motor::scene::trafo3d_component_t tc( motor::math::m3d::trafof_t(
-                                motor::math::vec3f_t( 1.0f, 1.0f, 1.0f ),
-                                motor::math::vec3f_t( 0.0f, 0.0f, 0.0f ),
-                                motor::math::vec3f_t( 10.0f, 0.0f, 0.0f ) ) );
-
-                            rn.add_component( motor::shared( std::move( tc ) ) );
-                        }
-
-                        // add geometry name ref so the run-time can link that
-                        // geometry to the new msl in the future.
-                        {
-                            motor::scene::geometry_name_component_t gn( "tetra" );
-                            rn.add_component( motor::shared( std::move( gn ) ) );
-                        }
-
-                        // add empty msl set component so the visitor can
-                        // just add a msl component to the set
-                        {
-                            auto mslset_comp = motor::scene::msl_set_component_t();
-                            rn.add_component( motor::shared( std::move( mslset_comp ) ) );
-                        }
-                        rs->add_child( motor::shared( std::move( rn ) ) );
-                    }
-#endif
-#if 1
-                    // render object 3
-                    {
-                        auto rn = motor::scene::logic_leaf_t();
-                        {
-                            rn.add_component( motor::shared(
-                                motor::scene::name_component_t( "Render Object 2" ) ) );
-
-                            motor::scene::trafo3d_component_t tc( motor::math::m3d::trafof_t(
-                                motor::math::vec3f_t( 1.0f, 1.0f, 1.0f ),
-                                motor::math::vec3f_t( 0.0f, 0.0f, 0.0f ),
-                                motor::math::vec3f_t( 0.0f, 30.0f, -50.0f ) ) );
-
-                            rn.add_component( motor::shared( std::move( tc ) ) );
-                        }
-
-                        // add geometry name ref so the run-time can link that
-                        // geometry to the new msl in the future.
-                        {
-                            motor::scene::geometry_name_component_t gn( "tetra" );
-                            rn.add_component( motor::shared( std::move( gn ) ) );
-                        }
-
-                        // add empty msl set component so the visitor can
-                        // just add a msl component to the set
-                        {
-                            auto mslset_comp = motor::scene::msl_set_component_t();
-                            rn.add_component( motor::shared( std::move( mslset_comp ) ) );
-                        }
-                        rs->add_child( motor::shared( std::move( rn ) ) );
-                    }
-#endif
-
-                    t->add_child( motor::move( rs ) );
-                }
-
-                root.add_child( motor::move( t ) );
-            }
-
-            _root = motor::shared( std::move( root ) );
-        }
-
-        this_t::init_manager_shaders( _mslm );
+        init_shader();
     }
 
-    //******************************************************************************************************
-    virtual void_t on_event( window_id_t const wid,
-        motor::application::window_message_listener::state_vector_cref_t sv ) noexcept
+    void_t on_event( window_id_t const,
+        motor::application::window_message_listener::state_vector_cref_t sv ) noexcept override
     {
-        MOTOR_PROBE( "application", "on_event" );
-
-        if( sv.create_changed )
-        {
-            motor::log::global_t::status( "[my_app] : window created" );
-        }
         if( sv.close_changed )
         {
-            motor::log::global_t::status( "[my_app] : window closed" );
-            this->close();
+            close();
         }
-        if( sv.resize_changed )
+
+        if( sv.resize_changed && sv.resize_msg.w && sv.resize_msg.h )
         {
             float_t const w = float_t( sv.resize_msg.w );
             float_t const h = float_t( sv.resize_msg.h );
-            _camera_0->set_sensor_dims( w, h );
-            _camera_0->perspective_fov();
-            _camera_1->set_sensor_dims( w, h );
-            _camera_1->perspective_fov();
+
+            _front.set_sensor_dims( w, h );
+            _front.perspective_fov();
+
+            _side.set_sensor_dims( w, h );
+            _side.perspective_fov();
         }
     }
 
-    //******************************************************************************************************
-    virtual void_t on_first_frame( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
+    void_t on_update( update_data_in_t ) noexcept override
     {
-        fe->configure< motor::graphics::state_object_t >( root_so );
-        fe->configure< motor::graphics::geometry_object_t >( &geo_obj1 );
-        fe->configure< motor::graphics::geometry_object_t >( &geo_obj2 );
+        _shaders->on_update();
 
-        _mslm->on_render_init( fe );
+        motor::scene::variable_update_visitor_t variables;
+        motor::scene::node_t::traverser( _root ).apply( &variables );
+
+        motor::scene::trafo_visitor_t transforms;
+        motor::scene::node_t::traverser( _root ).apply( &transforms );
     }
 
-    virtual void_t on_render( this_t::window_id_t const wid,
-        motor::graphics::gen4::frontend_ptr_t fe,
-        motor::application::app::render_data_in_t ) noexcept
+    void_t on_first_frame( window_id_t const, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
     {
-        _mslm->on_render( fe );
+        fe->configure< motor::graphics::state_object_t >( &_base );
+        fe->configure< motor::graphics::geometry_object_t >( &_cube );
+        fe->configure< motor::graphics::geometry_object_t >( &_tetra );
 
-        // you can choose any render id number.
-        {
-            motor::scene::render_visitor_t vis( 0, 0, fe, _camera_0 );
-            motor::scene::node_t::traverser( _root ).apply( &vis );
-        }
-
-        // you can choose any render id number.
-        {
-            motor::scene::render_visitor_t vis( 0, 100, fe, _camera_1 );
-            motor::scene::node_t::traverser( _root ).apply( &vis );
-        }
-
-#if 0
-        {
-            motor::scene::render_visitor_t vis( 1, fe, _camera );
-            motor::scene::node_t::traverser( _root ).apply( &vis );
-        }
-#endif
+        _shaders->on_render_init( fe );
     }
 
-    //******************************************************************************************************
-    virtual void_t on_frame_done( void_t ) noexcept
+    void_t on_render( window_id_t const, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
     {
-        _mslm->on_frame_done();
+        _shaders->on_render( fe );
+        fe->push( &_base );
+
+        // Both views share the same MSL set. Separate render IDs preserve each camera's matrices.
+        motor::scene::render_visitor_t front( shader_set, 0, fe, &_front );
+        motor::scene::node_t::traverser( _root ).apply( &front );
+
+        motor::scene::render_visitor_t side( shader_set, 100, fe, &_side );
+        motor::scene::node_t::traverser( _root ).apply( &side );
+
+        fe->pop( motor::graphics::gen4::backend::pop_type::render_state );
     }
 
-    //******************************************************************************************************
-    virtual void_t on_update( motor::application::app::update_data_in_t ) noexcept
+    void_t on_frame_done( void_t ) noexcept override
     {
-        MOTOR_PROBE( "application", "on_update" );
-
-        // push method: call completion listeners
-        _mslm->on_update();
-
-#if 0
-        // pull method: ask completion and react
-        _mslm->for_each_configure_done(
-            [ & ]( motor::string_in_t msl_name, motor::graphics::msl_object_mtr_t msl ) //
-        {
-            if( msl_name == "any_effect" )
-            {
-                motor::scene::add_msl_to_set_visitor_t v( 0, motor::share( msl ),
-                    [ & ]( motor::string_in_t node_name, motor::graphics::variable_set_mtr_t vs )
-                {
-                    if( node_name == "Render Object 0" )
-                    {
-                        auto * var = vs->data_variable< motor::math::vec4f_t >( "color" );
-                        var->set( motor::math::vec4f_t( 0.0f, 0.0f, 1.0f, 1.0f ) );
-                    }
-                    else if( node_name == "Render Object 1" )
-                    {
-                        auto * var = vs->data_variable< motor::math::vec4f_t >( "color" );
-                        var->set( motor::math::vec4f_t( 1.0f, 0.0f, 0.0f, 1.0f ) );
-                    }
-
-                    // apply on all others
-                    else
-                    {
-                        auto * var = vs->data_variable< motor::math::vec4f_t >( "color" );
-                        var->set( motor::math::vec4f_t( 0.0f, 1.0f, 0.0f, 1.0f ) );
-                    }
-                } );
-                motor::scene::node_t::traverser( _root ).apply( &v );
-            }
-
-            // added but not rendered.
-            if( msl_name == "shader_1" )
-            {
-                motor::scene::add_msl_to_set_visitor_t v( 1, motor::share( msl ),
-                    [ & ]( motor::string_in_t node_name, motor::graphics::variable_set_mtr_t vs )
-                {
-                    auto * var = vs->data_variable< motor::math::vec4f_t >( "color" );
-                    var->set( motor::math::vec4f_t( 0.0f, 1.0f, 1.0f, 1.0f ) );
-                } );
-                motor::scene::node_t::traverser( _root ).apply( &v );
-            }
-        } );
-
-#endif
-        // must use this in order to update trafo components.
-        {
-            motor::scene::variable_update_visitor_t v;
-            motor::scene::node_t::traverser( _root ).apply( &v );
-        }
-        {
-            motor::scene::trafo_visitor_t v;
-            motor::scene::node_t::traverser( _root ).apply( &v );
-        }
+        _shaders->on_frame_done();
     }
 
-    //******************************************************************************************************
-    virtual bool_t on_tool(
-        this_t::window_id_t const wid, motor::application::app::tool_data_ref_t ) noexcept
+    void_t on_last_frame( window_id_t const, motor::graphics::gen4::frontend_ptr_t const fe,
+        render_data_in_t ) noexcept override
     {
-        return true;
+        _shaders->on_render_release( fe );
+
+        fe->release< motor::graphics::geometry_object_t >( &_cube );
+        fe->release< motor::graphics::geometry_object_t >( &_tetra );
+        fe->release< motor::graphics::state_object_t >( &_base );
     }
 
-    virtual void_t on_shutdown( void_t ) noexcept
+    void_t on_shutdown( void_t ) noexcept override
     {
-        motor::release( motor::move( _selected ) );
+        motor::release( motor::move( _shaders ) );
         motor::release( motor::move( _root ) );
-        motor::release( motor::move( root_so ) );
-        motor::release( motor::move( _camera_0 ) );
-        motor::release( motor::move( _camera_1 ) );
-
-        motor::release( motor::move( _mslm ) );
     }
 };
-} // namespace this_file
+} // namespace
 
-int main( int argc, char ** argv )
+int_t main( void_t )
 {
-    return motor::platform::global_t::create_and_exec< this_file::my_app >();
+    return motor::platform::global_t::create_and_exec< test_app >();
 }
