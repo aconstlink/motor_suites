@@ -1,80 +1,120 @@
-
-
 #include <motor/social/twitch/irc_parser.hpp>
 
-using namespace motor::core::types ;
+#include <cstdio>
 
+using namespace motor::core::types;
 
-int main( int argc, char ** argv )
+namespace
 {
-    motor::social::twitch::irc_parser parser ;
+namespace twitch = motor::social::twitch;
+using twitch::irc_command;
 
+struct expected_command
+{
+    irc_command command;
+    motor::string_t parameter;
+    twitch::tags_t tags;
+};
+
+bool_t check_messages( twitch::irc_parser const & parser, char_t const * const name,
+    size_t const expected_lines, motor::vector< expected_command > const & expected )
+{
+    size_t lines = 0;
+    parser.for_each( [ &lines ]( auto const & ) { ++lines; } );
+
+    if( lines != expected_lines )
     {
-        motor::string_t const irc_message =
-            "PING :tmi.twitch.tv\r\n";
-
-        parser.parse( irc_message ) ;
-        int bp = 0 ;
+        std::fprintf( stderr, "Unexpected line count for %s (expected %zu, got %zu).\n", name,
+            expected_lines, lines );
+        return false;
     }
 
-    parser.clear() ;
+    size_t count = 0;
+    bool_t valid = true;
 
+    parser.for_each(
+        [ & ]( irc_command const command, twitch::tags_cref_t tags, motor::string_in_t parameter )
     {
-        // multi message - multi irc messages should be 
-        // separated by \r\n
-        motor::string_t const some_messages =
-            ":00_ava!00_ava@00_ava.tmi.twitch.tv JOIN #aconstlink\r\n"
-            ":markzynk!markzynk@markzynk.tmi.twitch.tv JOIN #aconstlink\r\n"
-            ":sukoxi!sukoxi@sukoxi.tmi.twitch.tv JOIN #aconstlink\r\n"
-            ":excyl!excyl@excyl.tmi.twitch.tv JOIN #aconstlink\r\n"
-            ":00_aaliyah!00_aaliyah@00_aaliyah.tmi.twitch.tv JOIN #aconstlink\r\n"
-            ":d0nk7!d0nk7@d0nk7.tmi.twitch.tv JOIN #aconstlink\r\n"
-            ":drapsnatt!drapsnatt@drapsnatt.tmi.twitch.tv JOIN #aconstlink\r\n"
-            ":8roe!8roe@8roe.tmi.twitch.tv JOIN #aconstlink\r\n"
-            ":asmr_miyu!asmr_miyu@asmr_miyu.tmi.twitch.tv JOIN #aconstlink\r\n"
-            ;
+        size_t const index = count++;
+        if( index >= expected.size() ) return true;
 
-        parser.parse( some_messages ) ;
+        auto const & message = expected[ index ];
+        if( command != message.command || parameter != message.parameter )
+        {
+            std::fprintf( stderr, "%s expected %s '%s', got %s '%s'.\n", name,
+                twitch::to_string( message.command ).c_str(), message.parameter.c_str(),
+                twitch::to_string( command ).c_str(), parameter.c_str() );
+            valid = false;
+        }
 
-        int bp = 0 ;
+        if( tags != message.tags )
+        {
+            std::fprintf( stderr, "%s got unexpected tags for command %zu.\n", name, index + 1 );
+            valid = false;
+        }
 
+        return true;
+    } );
+
+    if( count != expected.size() )
+    {
+        std::fprintf( stderr, "Unexpected command count for %s (expected %zu, got %zu).\n", name,
+            expected.size(), count );
+        return false;
     }
 
-    parser.clear() ;
+    return valid;
+}
+} // namespace
 
+int_t main( void_t )
+{
+    twitch::irc_parser parser;
+    bool_t passed = true;
+
+    auto const check = [ & ]( char_t const * const name, motor::string_in_t input,
+                           size_t const lines, motor::vector< expected_command > const & expected )
     {
-        // contains capabilities
-        motor::string_t const twitch_irc_user_msg =
-            "@badge-info=;badges=;client-nonce=12b23e567f8b7e1b1234562d4cb39ad7;color=;"
-            "display-name=user;emotes=;first-msg=0;flags=;id=12345678-1v34-12b4-123n-123h56fcd57f;"
-            "mod=0;returning-chatter=0;room-id=100043230;subscriber=0;tmi-sent-ts=1714732875386;"
-            "turbo=0;user-id=12345678;user-type= :user!user@user.tmi.twitch.tv"
-            "PRIVMSG #aconstlink :Oh nice. Hellllllllllllllo World." ;
+        parser.clear();
 
-        parser.parse( twitch_irc_user_msg ) ;
-    }
+        if( !parser.parse( input ) )
+        {
+            std::fprintf( stderr, "%s could not be parsed.\n", name );
+            passed = false;
+        }
+        else if( !check_messages( parser, name, lines, expected ) )
+        {
+            passed = false;
+        }
+    };
 
-    parser.clear() ;
+    check( "PING", "PING :tmi.twitch.tv\r\n", 1, { { irc_command::ping, "tmi.twitch.tv", {} } } );
 
-    {
-        motor::string_t const initial_response =
-            ":aconstlink!aconstlink@aconstlink.tmi.twitch.tv JOIN #aconstlink\r\n"
-            ":aconstlink.tmi.twitch.tv 353 aconstlink = #aconstlink :aconstlink\r\n"
-            ":aconstlink.tmi.twitch.tv 366 aconstlink #aconstlink :End of /NAMES list\r\n"
-            ":tmi.twitch.tv CAP * ACK :twitch.tv/membership twitch.tv/tags twitch.tv/commands\r\n"
+    check( "JOIN", ":alice!alice@alice.tmi.twitch.tv JOIN #demo\r\n", 1,
+        { { irc_command::join, "#demo", { { "display-name", "alice" } } } } );
 
-            "@badge-info=;badges=broadcaster/1;color=#0000FF;display-name=aconstlink;emote-sets=0,300374282;"
-            "id=af710d46-f556-4c92-ae9c-75c4f384ce0f;mod=0;subscriber=0;"
-            "user-type= :tmi.twitch.tv USERSTATE #aconstlink\r\n"
+    check( "PRIVMSG",
+        "@display-name=Alice;user-id=42 :alice!alice@alice.tmi.twitch.tv "
+        "PRIVMSG #demo :Hello chat!",
+        1,
+        { { irc_command::privmsg, "Hello chat!",
+            { { "display-name", "Alice" }, { "user-id", "42" } } } } );
 
-            "@msg-id=unrecognized_cmd :tmi.twitch.tv NOTICE #aconstlink :Unrecognized command: /color\r\n"
+    check( "PRIVMSG with semicolon",
+        "@display-name=Alice :alice!alice@alice.tmi.twitch.tv PRIVMSG #demo :Hello; world\r\n", 1,
+        { { irc_command::privmsg, "Hello; world", { { "display-name", "Alice" } } } } );
 
-            "@badge-info=;badges=broadcaster/1;color=#0000FF;display-name=aconstlink;"
-            "emote-sets=0,300374282;id=4ebc42c9-3e6f-4ccc-9f9e-0b25c823ddba;mod=0;subscriber=0;"
-            "user-type= :tmi.twitch.tv USERSTATE #aconstlink\r\n" ;
-    }
+    check( "Mixed messages",
+        "PING :tmi.twitch.tv\r\n"
+        ":tmi.twitch.tv UNKNOWN #demo :Ignore me\r\n"
+        "@msg-id=unrecognized_cmd :tmi.twitch.tv NOTICE #demo :Unrecognized command: /color\r\n",
+        3,
+        { { irc_command::ping, "tmi.twitch.tv", {} },
+            { irc_command::notice, "Unrecognized command: /color",
+                { { "msg-id", "unrecognized_cmd" } } } } );
 
-    
+    parser.clear();
+    if( !check_messages( parser, "clear()", 0, {} ) ) passed = false;
 
-    return 0 ;
+    return passed ? 0 : 1;
 }

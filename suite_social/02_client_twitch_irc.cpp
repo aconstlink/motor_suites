@@ -74,12 +74,13 @@ int_t main( int_t const argc, char_t ** const argv )
         return 1;
     }
 
+    std::atomic< bool_t > stop = false;
+
     motor::mtr_release_guard< net::imodule_t > module(
         motor::platform::network_module_creator::create() );
 
     if( !module.is_valid() ) return 1;
 
-    static std::atomic< bool_t > stop = false;
     auto database = motor::shared( io::database_t( root, "working", "data" ) );
     auto bot = motor::shared( chat_bot( motor::move( database ), location, stop ) );
 
